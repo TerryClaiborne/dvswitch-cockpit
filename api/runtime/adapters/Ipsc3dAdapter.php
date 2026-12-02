@@ -45,6 +45,6 @@ function dc_adapter_ipsc3d(string $tzName): array {
     $rows=dc_ipsc3d_rows_from_log($logFile,$target,$tzName);$lastHeard='--';$lastSignal=0;if($rows){$lastHeard=(string)($rows[0]['callsign_display']??$rows[0]['callsign']??'--');try{$lastSignal=(new DateTime((string)($rows[0]['utc']??''),new DateTimeZone('UTC')))->getTimestamp();}catch(Throwable $e){}}
     if(!$activeFlag||!$pidAlive||$target===''){$idle=dc_idle_adapter('IPSC3');$idle['adapter']='ipsc3d';$idle['provider']='IPSC3';$idle['network']='IPSC3';$idle['rows']=$rows;$idle['last_heard']=$lastHeard;$idle['left_label']='Last Heard';$idle['left_value']=$lastHeard;$idle['signal_epoch']=$lastSignal;return $idle;}
     if($lastSignal<=0)$lastSignal=time();$display='TG '.$target.' / TS'.$slot.' / '.strtoupper($server);
-    return ['adapter'=>'ipsc3d','provider'=>'IPSC3','network'=>'IPSC3','connection_state'=>'Connected','path_label'=>'IPSC3D + TLV','target_display'=>$display,'target_note'=>'(from AllTune2 IPSC3D runtime; activity identity from IPSC3D native log)','last_heard'=>$lastHeard,'rows'=>$rows,'left_label'=>'Current Target','left_value'=>$display,'signal_epoch'=>$lastSignal];
+    return ['adapter'=>'ipsc3d','provider'=>'IPSC3','network'=>'IPSC3','connection_state'=>'Connected','path_label'=>'IPSC3D + direct USRP','target_display'=>$display,'target_note'=>'(from AllTune2 IPSC3D runtime; activity identity from IPSC3D native log)','last_heard'=>$lastHeard,'rows'=>$rows,'left_label'=>'Current Target','left_value'=>$display,'signal_epoch'=>$lastSignal];
 }
 ?>

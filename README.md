@@ -68,6 +68,23 @@ With it, you can:
 
 ---
 
+## Native USRP Audio Support
+
+When used with AllTune2 v1.80.16 or later, DVSwitch Cockpit
+displays the native audio paths for:
+
+- BrandMeister: BMTD + direct USRP
+- TGIF: TGIFD + direct USRP
+- IPSC3: IPSC3D + direct USRP
+- M17: M17D + direct USRP
+
+Native TGIFD receive and transmit activity is supported,
+including station identification and transmission duration.
+
+Traditional DVSwitch digital-network monitoring remains unchanged.
+
+---
+
 ## 🚫 What DVSwitch Cockpit does not do
 
 DVSwitch Cockpit does **not** connect or disconnect networks or talkgroups.

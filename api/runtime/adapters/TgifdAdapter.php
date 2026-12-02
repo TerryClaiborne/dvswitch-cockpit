@@ -83,6 +83,36 @@ function dc_tgifd_rows_from_log(string $logPath, string $target, string $tzName)
         $stamp = dc_tgifd_log_stamp($line, $tzName);
         if ((int)$stamp['epoch'] <= 0) continue;
 
+        /*
+         * Native TGIFD direct-USRP RX.
+         * Legacy bridge/TLV parsing remains below for historical logs.
+         */
+        if (preg_match('/TGIF RX BEGIN\s+src=([0-9]+)\s+dst=([0-9]+)\s+private=([01])/i', $line, $m)) {
+            $srcId = $m[1];
+            $dstTg = $m[2];
+
+            if ($target !== '' && $dstTg !== $target) continue;
+
+            $key = 'net-' . $stamp['epoch'] . '-' . $srcId . '-' . $dstTg;
+            if (isset($seen[$key])) continue;
+            $seen[$key] = true;
+
+            $row = dc_make_row(
+                (string)$stamp['utc'],
+                (string)$stamp['display'],
+                'DMR/TGIF',
+                $srcId,
+                'TG ' . $dstTg,
+                'Net',
+                'RX'
+            );
+
+            $row['identity_confidence'] = 'tgifd_native_header_src';
+            $rows[] = $row;
+            $openNetRow = count($rows) - 1;
+            continue;
+        }
+
         if (preg_match('/TLV BEGIN_TX sent src=([0-9]+)\s+rpt=([0-9]+)\s+dst=([0-9]+)\s+slot=([0-9]+)\s+flags=([0-9]+)/', $line, $m)) {
             $srcId = $m[1];
             $dstTg = $m[3];
@@ -117,6 +147,37 @@ function dc_tgifd_rows_from_log(string $logPath, string $target, string $tzName)
             continue;
         }
 
+        /*
+         * Native TGIFD direct-USRP TX.
+         * Legacy bridge/TLV parsing remains below for historical logs.
+         */
+        if (preg_match('/TGIF TX BEGIN\s+src=([0-9]+)\s+dst=([0-9]+)/i', $line, $m)) {
+            $srcId = $m[1];
+            $dstTg = $m[2];
+
+            if ($target !== '' && $dstTg !== $target) continue;
+
+            $key = 'lnet-' . $stamp['epoch'] . '-' . $srcId . '-' . $dstTg;
+            if (isset($seen[$key])) continue;
+            $seen[$key] = true;
+
+            $row = dc_make_row(
+                (string)$stamp['utc'],
+                (string)$stamp['display'],
+                'DMR/TGIF',
+                $srcId,
+                'TG ' . $dstTg,
+                'LNet',
+                '--'
+            );
+
+            $row['identity_confidence'] = 'tgifd_native_local_src';
+            $rows[] = $row;
+            $openLocalRow = count($rows) - 1;
+            $openLocalEpoch = (int)$stamp['epoch'];
+            continue;
+        }
+
         if (preg_match('/TX fields src=([0-9]+)\s+dst=([0-9]+)\s+peer=([0-9]+)\s+slot2=(true|false)\s+private=(true|false)/', $line, $m)) {
             $srcId = $m[1];
             $dstTg = $m[2];
@@ -143,6 +204,26 @@ function dc_tgifd_rows_from_log(string $logPath, string $target, string $tzName)
             $openLocalEpoch = (int)$stamp['epoch'];
             continue;
         }
+        if (preg_match('/TGIF TX END/i', $line)) {
+            if (
+                $openLocalRow !== null &&
+                isset($rows[$openLocalRow]) &&
+                $openLocalEpoch > 0
+            ) {
+                $dur = max(
+                    0,
+                    (int)$stamp['epoch'] - $openLocalEpoch
+                );
+
+                $rows[$openLocalRow]['dur'] =
+                    number_format($dur, 2, '.', '');
+
+                $openLocalRow = null;
+                $openLocalEpoch = 0;
+            }
+            continue;
+        }
+
         if (preg_match('/TX end bridged to DMRD terminator/', $line)) {
             if ($openLocalRow !== null && isset($rows[$openLocalRow]) && $openLocalEpoch > 0) {
                 $dur = max(0, (int)$stamp['epoch'] - $openLocalEpoch);
@@ -226,7 +307,7 @@ function dc_adapter_tgifd(string $tzName): array {
         'provider' => 'TGIFD',
         'network' => 'TGIF',
         'connection_state' => 'Connected',
-        'path_label' => 'TGIFD + TLV',
+        'path_label' => 'TGIFD + direct USRP',
         'target_display' => $displayTarget,
         'target_note' => '(from AllTune2 TGIFD runtime; activity identity from TGIFD DMRD header source)',
         'last_heard' => $lastHeard,
