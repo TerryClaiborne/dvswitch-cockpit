@@ -678,3 +678,73 @@ function dc_idle_adapter(string $name='Idle'): array {
         'signal_epoch' => 0,
     ];
 }
+
+
+// Select display metadata only; never expose the full backend configuration.
+// Read configured audio values from each backend's permanent INI file.
+function dc_native_audio_display(array $active, string $appDir = '/var/www/html/alltune2'): ?array {
+    if (($active['connection_state'] ?? '') !== 'Connected') return null;
+    $name = (string)($active['adapter'] ?? '');
+    $paths = [
+        'bmtd' => 'bmtd/config/bmtd.ini',
+        'tgifd' => 'tgif/config/tgifd.ini',
+        'ipsc3d' => 'ipsc3/config/ipsc3d.ini',
+        'm17d' => 'm17d/config/m17d.ini',
+    ];
+    if (!isset($paths[$name])) return null;
+    $config = $appDir . '/' . $paths[$name];
+    $ini = is_readable($config) ? @parse_ini_file($config, true, INI_SCANNER_RAW) : false;
+    $audio = is_array($ini) && is_array($ini['native_audio'] ?? null) ? $ini['native_audio'] : [];
+    $enabled = strtolower(trim((string)($audio['enabled'] ?? '')));
+    $native = in_array($enabled, ['1','yes','true','on'], true);
+    // Older DMR backends can still run their legacy Analog Bridge audio path.
+    // Missing native_audio on a readable old DMR configuration means legacy.
+    if ($name !== 'm17d' && is_array($ini) &&
+        (!isset($ini['native_audio']) || in_array($enabled, ['0','no','false','off'], true))) {
+        return ['mode' => 'legacy', 'path_label' => strtoupper($name) . ' + Analog Bridge'];
+    }
+    // M17 always owns its direct audio path; DMR must explicitly enable native.
+    $known = $native || ($name === 'm17d' && is_array($ini));
+    $gain = static function($value): ?float {
+        if (!is_numeric($value)) return null;
+        $n = (float)$value;
+        return is_finite($n) && $n >= 0 ? $n : null;
+    };
+    $port = static function($value): ?int {
+        if (!is_scalar($value) || !preg_match('/^[0-9]+$/D', (string)$value)) return null;
+        $n = (int)$value;
+        return $n >= 1 && $n <= 65535 ? $n : null;
+    };
+    return [
+        'mode' => $known ? 'native' : 'unknown',
+        'backend' => strtoupper($name),
+        'path_label' => strtoupper($name) . ($known ? ' + direct USRP' : ' (audio unknown)'),
+        'source_file' => basename($config),
+        'log_source' => $appDir . '/logs/' . $name . '.log',
+        'usrp_rx_gain' => $known ? $gain($audio['rx_gain'] ?? null) : null,
+        'usrp_tx_gain' => $known ? $gain($audio['tx_gain'] ?? null) : null,
+        'usrp_rx_port' => $known ? $port($audio['usrp_listen_port'] ?? null) : null,
+        'usrp_tx_port' => $known ? $port($audio['usrp_send_port'] ?? null) : null,
+        'vocoder_status' => $known ? ($name === 'm17d' ? 'Codec2' : 'Native AMBE') : '--',
+    ];
+}
+
+// Render only recognized voice activity fields from the native log. Do not
+// expose arbitrary diagnostic messages, authentication data or full log lines.
+function dc_native_recent_events(string $file, string $backend): array {
+    $prefix = ['BMTD'=>'BM','TGIFD'=>'TGIF','IPSC3D'=>'IPSC3','M17D'=>'M17'][$backend] ?? '';
+    if ($prefix === '' || !is_readable($file)) return [];
+    $events = [];
+    foreach (dc_linesf($file, 700) as $line) {
+        if (!preg_match('/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+.*?\b' . $prefix . ' (RX|TX) (BEGIN|END)\b(.*)$/i', $line, $m)) continue;
+        $event = $m[1] . ' ' . $prefix . ' ' . strtoupper($m[2]) . ' ' . strtoupper($m[3]);
+        $rest = $m[4];
+        foreach (['src','dst','slot','private','frames','duration','reflector','module'] as $key) {
+            if (preg_match('/(?:^|\s)' . $key . '=([A-Za-z0-9#@.\-]{1,24})(?=\s|$)/', $rest, $v)) {
+                $event .= ' ' . $key . '=' . $v[1];
+            }
+        }
+        $events[] = $event;
+    }
+    return array_slice($events, -18);
+}

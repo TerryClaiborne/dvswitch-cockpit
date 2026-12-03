@@ -141,7 +141,7 @@ $dvcAssetVersion = $dvcVersion . '-' . max(
             </table>
           </div>
           <div class="gateway-footer-bar footer-bar">
-            <span>AB Version: <strong id="footer-ab-version">--</strong></span>
+            <span><span id="footer-audio-label">AB Version</span>: <strong id="footer-ab-version">--</strong></span>
             <span>Mute: <strong id="footer-mute">--</strong></span>
             <span>Last Heard: <strong id="footer-last-tune">--</strong></span>
             <span>USRP RX: <strong id="footer-usrp-rx">--</strong></span>

@@ -488,3 +488,28 @@ sudo ./setup_dvswitch_cockpit.sh
 DVSwitch Cockpit observes the existing DVSwitch runtime.
 
 It should not own, overwrite, or replace DVSwitch databases, Analog_Bridge configuration, MMDVM_Bridge configuration, or AllTune2 files.
+
+## Network-Specific Audio Information (v1.2.18)
+
+DVSwitch Cockpit automatically selects audio information for
+the active network.
+
+For AllTune2 native BMTD, TGIFD, IPSC3D and M17D backends,
+Cockpit displays:
+
+- Configured RX and TX gain values from the backend configuration.
+- Native AMBE or Codec2 vocoder identification.
+- Direct USRP audio path and configured port information.
+- Network-specific recent voice activity.
+- The active audio backend in the gateway footer.
+- N/A for the Analog Bridge mute indicator when native audio is active.
+
+Gain indicators accommodate the higher configured gain values
+used by native audio backends. They represent configured gain,
+not instantaneous AGC measurements.
+
+Traditional DVSwitch digital networks retain their Analog Bridge
+audio information and mute status.
+
+Cockpit reads audio configuration information without modifying
+backend configuration files or Analog_Bridge.ini.

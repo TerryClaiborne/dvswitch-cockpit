@@ -218,6 +218,15 @@ $usrp = $abinfo['usrp'] ?? [];
 $tlv  = $abinfo['tlv'] ?? [];
 
 $activeAdapter = (string)($active['adapter'] ?? 'idle');
+$nativeDisplay = dc_native_audio_display($active);
+$directDisplay = $nativeDisplay !== null && $nativeDisplay['mode'] !== 'legacy';
+if ($nativeDisplay !== null) {
+    $active['path_label'] = $nativeDisplay['path_label'];
+}
+if ($directDisplay) {
+    $vocoderStatus = $nativeDisplay['vocoder_status'];
+    $recentEvents = dc_native_recent_events($nativeDisplay['log_source'], $nativeDisplay['backend']);
+}
 
 $allHistoryRows = is_array($history['rows'] ?? null) ? $history['rows'] : [];
 $gatewayActivityRows = array_values(array_filter($allHistoryRows, function($r) {
@@ -379,15 +388,17 @@ if (!function_exists('dc_runtime_balanced_gateway_rows')) {
 $gatewayActivityRows = dc_runtime_balanced_gateway_rows($gatewayActivityRows, 16, 4);
 
 echo json_encode([
-    'source_file' => basename($abFile),
-    'log_source' => $activeAdapter === 'bm_stfu'
+    'source_file' => $directDisplay ? $nativeDisplay['source_file'] : basename($abFile),
+    'audio_path_kind' => $directDisplay ? $nativeDisplay['mode'] : 'legacy',
+    'audio_backend' => $directDisplay ? $nativeDisplay['backend'] : 'Analog Bridge',
+    'log_source' => $directDisplay ? $nativeDisplay['log_source'] : ($activeAdapter === 'bm_stfu'
         ? $stfuLog
         : ($activeAdapter === 'bmtd'
             ? $bmtdLog
             : ($activeAdapter === 'tgifd'
                 ? $tgifdLog
-                : (($activeAdapter === 'bm_stock' || $activeAdapter === 'p25' || $activeAdapter === 'nxdn') ? $analogLog : $bridgeFile))),
-    'ab_version' => $ab['version'] ?? '--',
+                : (($activeAdapter === 'bm_stock' || $activeAdapter === 'p25' || $activeAdapter === 'nxdn') ? $analogLog : $bridgeFile)))),
+    'ab_version' => $directDisplay ? '--' : ($ab['version'] ?? '--'),
     'call' => dc_display_station_call((string)($dig['call'] ?? ''), (string)($dig['gw'] ?? '')),
     'gw' => $dig['gw'] ?? '--',
     'rpt' => $dig['rpt'] ?? '--',
@@ -395,13 +406,13 @@ echo json_encode([
     'cc' => $dig['cc'] ?? '--',
     'last_tune' => $active['left_value'] ?? '--',
     'left_status_label' => $active['left_label'] ?? 'Last Heard',
-    'mute' => $abinfo['mute'] ?? '--',
-    'tlv_mode' => $tlv['ambe_mode'] ?? '--',
-    'dv3000_port' => $dv['port'] ?? '--',
-    'usrp_rx_port' => $usrp['rx_port'] ?? '--',
-    'usrp_tx_port' => $usrp['tx_port'] ?? '--',
-    'usrp_rx_gain' => $usrp['to_pcm']['gain'] ?? '0',
-    'usrp_tx_gain' => $usrp['to_ambe']['gain'] ?? '0',
+    'mute' => $directDisplay ? ($nativeDisplay['mode'] === 'native' ? 'N/A' : '--') : ($abinfo['mute'] ?? '--'),
+    'tlv_mode' => $directDisplay ? '--' : ($tlv['ambe_mode'] ?? '--'),
+    'dv3000_port' => $directDisplay ? '--' : ($dv['port'] ?? '--'),
+    'usrp_rx_port' => $directDisplay ? $nativeDisplay['usrp_rx_port'] : ($usrp['rx_port'] ?? '--'),
+    'usrp_tx_port' => $directDisplay ? $nativeDisplay['usrp_tx_port'] : ($usrp['tx_port'] ?? '--'),
+    'usrp_rx_gain' => $directDisplay ? $nativeDisplay['usrp_rx_gain'] : ($usrp['to_pcm']['gain'] ?? '0'),
+    'usrp_tx_gain' => $directDisplay ? $nativeDisplay['usrp_tx_gain'] : ($usrp['to_ambe']['gain'] ?? '0'),
     'provider' => $active['provider'] ?? 'Idle',
     'network' => $active['network'] ?? 'Idle',
     'path_label' => $active['path_label'] ?? 'Idle',
