@@ -103,6 +103,10 @@ function dc_resolve_active(array $abinfo, array $adapters, array &$stateCache = 
     $dstar   = $adapters['dstar']        ?? dc_idle_adapter('D-Star');
     $tgifd   = $adapters['tgifd']        ?? dc_idle_adapter('TGIF');
     $tgif    = $adapters['tgif_hblink']   ?? dc_idle_adapter('TGIF');
+    $p25d    = $adapters['p25d'] ?? dc_idle_adapter('P25');
+    $nxdnd = $adapters['nxdnd'] ?? dc_idle_adapter('NXDN');
+    $ysfd = $adapters['ysfd'] ?? dc_idle_adapter('YSF');
+    $dstard = $adapters['dstard'] ?? dc_idle_adapter('D-Star');
     $p25     = $adapters['p25']          ?? dc_idle_adapter('P25');
     $nxdn    = $adapters['nxdn']         ?? dc_idle_adapter('NXDN');
     $generic = $adapters['generic']      ?? dc_idle_adapter('Idle');
@@ -120,22 +124,15 @@ function dc_resolve_active(array $abinfo, array $adapters, array &$stateCache = 
         unset($stateCache['bm_stock']);
     }
 
-    // Native M17D/IPSC3D/BMTD/TGIFD own direct runtime paths outside normal MMDVM_Bridge detection,
-    // so they must beat stale live Analog_Bridge mode detection.
-    if (dc_adapter_is_connected($m17d)) {
-        return $m17d;
-    }
-
-    if (dc_adapter_is_connected($ipsc3d)) {
-        return $ipsc3d;
-    }
-
-    if (dc_adapter_is_connected($bmtd)) {
-        return $bmtd;
-    }
-
-    if (dc_adapter_is_connected($tgifd)) {
-        return $tgifd;
+    // All eight native observations have equal precedence. Never pick one
+    // arbitrarily when two simultaneous owners are reported.
+    $native = array_values(array_filter([$bmtd,$tgifd,$ipsc3d,$m17d,$p25d,$nxdnd,$ysfd,$dstard], 'dc_adapter_is_connected'));
+    if (count($native) === 1) return $native[0];
+    if (count($native) > 1) {
+        $conflict = dc_idle_adapter('Idle');
+        $conflict['connection_state'] = 'Unknown';
+        $conflict['target_note'] = '(conflicting native observations; no active owner selected)';
+        return $conflict;
     }
 
     if ($liveMode === 'STFU') {

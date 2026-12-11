@@ -38,14 +38,13 @@ function dc_tgifd_ini_value(string $path, string $section, string $key): string 
 }
 
 function dc_tgifd_pid_alive(string $pid, string $expectedNeedle): bool {
-    $pid = preg_replace('/\D+/', '', $pid) ?? '';
-    if ($pid === '') return false;
+    if (!preg_match('/^[1-9][0-9]{0,9}$/D', $pid)) return false;
 
     $cmdline = "/proc/$pid/cmdline";
     if (!is_readable($cmdline)) return false;
 
-    $cmd = str_replace("\0", ' ', (string)@file_get_contents($cmdline));
-    return str_contains($cmd, $expectedNeedle);
+    $cmd = explode("\0", (string)@file_get_contents($cmdline));
+    return in_array($cmd[0] ?? '', [$expectedNeedle, $expectedNeedle . 'amd'], true);
 }
 
 function dc_tgifd_log_stamp(string $line, string $tzName): array {
@@ -69,10 +68,7 @@ function dc_tgifd_log_stamp(string $line, string $tzName): array {
 function dc_tgifd_rows_from_log(string $logPath, string $target, string $tzName): array {
     if (!is_readable($logPath)) return [];
 
-    $lines = file($logPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-    if (!is_array($lines)) return [];
-
-    $lines = array_slice($lines, -700);
+    $lines = dc_linesf($logPath, 700);
     $rows = [];
     $seen = [];
     $openNetRow = null;
@@ -90,8 +86,6 @@ function dc_tgifd_rows_from_log(string $logPath, string $target, string $tzName)
         if (preg_match('/TGIF RX BEGIN\s+src=([0-9]+)\s+dst=([0-9]+)\s+private=([01])/i', $line, $m)) {
             $srcId = $m[1];
             $dstTg = $m[2];
-
-            if ($target !== '' && $dstTg !== $target) continue;
 
             $key = 'net-' . $stamp['epoch'] . '-' . $srcId . '-' . $dstTg;
             if (isset($seen[$key])) continue;
@@ -116,8 +110,6 @@ function dc_tgifd_rows_from_log(string $logPath, string $target, string $tzName)
         if (preg_match('/TLV BEGIN_TX sent src=([0-9]+)\s+rpt=([0-9]+)\s+dst=([0-9]+)\s+slot=([0-9]+)\s+flags=([0-9]+)/', $line, $m)) {
             $srcId = $m[1];
             $dstTg = $m[3];
-
-            if ($target !== '' && $dstTg !== $target) continue;
 
             $key = 'net-' . $stamp['epoch'] . '-' . $srcId . '-' . $dstTg;
             if (isset($seen[$key])) continue;
@@ -155,8 +147,6 @@ function dc_tgifd_rows_from_log(string $logPath, string $target, string $tzName)
             $srcId = $m[1];
             $dstTg = $m[2];
 
-            if ($target !== '' && $dstTg !== $target) continue;
-
             $key = 'lnet-' . $stamp['epoch'] . '-' . $srcId . '-' . $dstTg;
             if (isset($seen[$key])) continue;
             $seen[$key] = true;
@@ -181,8 +171,6 @@ function dc_tgifd_rows_from_log(string $logPath, string $target, string $tzName)
         if (preg_match('/TX fields src=([0-9]+)\s+dst=([0-9]+)\s+peer=([0-9]+)\s+slot2=(true|false)\s+private=(true|false)/', $line, $m)) {
             $srcId = $m[1];
             $dstTg = $m[2];
-
-            if ($target !== '' && $dstTg !== $target) continue;
 
             $key = 'lnet-' . $stamp['epoch'] . '-' . $srcId . '-' . $dstTg;
             if (isset($seen[$key])) continue;
@@ -258,7 +246,8 @@ function dc_adapter_tgifd(string $tzName): array {
     $activeFlag = strtolower((string)($state['active'] ?? 'false')) === 'true';
     $pidAlive = dc_tgifd_pid_alive($pid, $binNeedle);
 
-    $target = preg_replace('/\D+/', '', (string)($state['target'] ?? '')) ?? '';
+    $rawTarget = (string)($state['target'] ?? '');
+    $target = preg_match('/^[0-9]{1,8}#?$/D', $rawTarget) ? rtrim($rawTarget, '#') : '';
     if ($target === '') {
         $target = preg_replace('/\D+/', '', dc_tgifd_ini_value($cfgFile, 'tgif', 'startup_tg')) ?? '';
     }
@@ -270,8 +259,8 @@ function dc_adapter_tgifd(string $tzName): array {
     $lastHeard = '--';
     $lastSignal = 0;
 
-    if (!empty($rows)) {
-        $first = $rows[0];
+    if ($heard = array_values(array_filter($rows, fn($r) => ($r['src'] ?? '') === 'Net'))) {
+        $first = $heard[0];
         $lastHeard = (string)($first['callsign_display'] ?? $first['callsign'] ?? '--');
         try {
             $lastSignal = (new DateTime((string)($first['utc'] ?? ''), new DateTimeZone('UTC')))->getTimestamp();

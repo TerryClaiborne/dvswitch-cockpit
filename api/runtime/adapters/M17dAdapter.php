@@ -46,26 +46,34 @@ function dc_m17d_log_stamp(string $line, string $tzName): array {
     }
 }
 
-function dc_m17d_rows_from_log(string $logPath, string $target, string $tzName): array {
+function dc_m17d_rows_from_log(string $logPath, string $target, string $tzName, string $host = '', string $module = ''): array {
     if (!is_readable($logPath)) return [];
-    $lines = file($logPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-    if (!is_array($lines)) return [];
-    $lines = array_slice($lines, -900);
+    $lines = dc_linesf($logPath, 900);
     $rows = [];
     $openRx = null;
     $openTx = null;
+    $parrotEndpoint = '';
 
     foreach ($lines as $line) {
         $stamp = dc_m17d_log_stamp($line, $tzName);
         if (($stamp['epoch'] ?? 0) <= 0) continue;
 
+        if (preg_match('/M17D (?:START|STOP)/i', $line)) {
+            $parrotEndpoint = '';
+            $openRx = $openTx = null;
+        }
+
         if (preg_match('/M17 RX BEGIN\s+src=(.*?)\s+dst=(\S+)\s+reflector=(\S+)\s+module=([A-Z])/i', $line, $m)) {
             $srcRaw = trim($m[1]);
             $src = dc_m17d_display_callsign($srcRaw);
-            $displayTarget = $target !== '' ? $target : ($m[3] . ' ' . $m[4]);
+            // Current target is valid only for the same logged endpoint/module.
+            $displayTarget = ($target !== '' && strcasecmp($host, $m[3]) === 0 && strcasecmp($module, $m[4]) === 0)
+                ? $target : ($m[3] . ' ' . $m[4]);
+            if ($parrotEndpoint === strtolower($m[3]) . ' ' . strtoupper($m[4])) $displayTarget = 'M17-M17#';
             $row = dc_make_row((string)$stamp['utc'], (string)$stamp['display'], 'M17', $src, $displayTarget, 'Net', 'RX');
             $row['identity_confidence'] = 'm17d_rx_src';
             $row['m17_source_raw'] = $srcRaw;
+            $row['m17_endpoint'] = strtolower($m[3]) . ' ' . strtoupper($m[4]);
             $rows[] = $row;
             $openRx = count($rows) - 1;
             continue;
@@ -80,15 +88,22 @@ function dc_m17d_rows_from_log(string $logPath, string $target, string $tzName):
         if (preg_match('/M17 TX BEGIN\s+src=(.*?)\s+dst=(\S+)\s+reflector=(\S+)\s+module=([A-Z])/i', $line, $m)) {
             $srcRaw = trim($m[1]);
             $src = dc_m17d_display_callsign($srcRaw);
-            $displayTarget = $target !== '' ? $target : ($m[3] . ' ' . $m[4]);
+            // Current target is valid only for the same logged endpoint/module.
+            $displayTarget = ($target !== '' && strcasecmp($host, $m[3]) === 0 && strcasecmp($module, $m[4]) === 0)
+                ? $target : ($m[3] . ' ' . $m[4]);
+            if ($m[2] === '#PARROT') {
+                $displayTarget = 'M17-M17#';
+                $parrotEndpoint = strtolower($m[3]) . ' ' . strtoupper($m[4]);
+            }
             $row = dc_make_row((string)$stamp['utc'], (string)$stamp['display'], 'M17', $src, $displayTarget, 'LNet', '--');
             $row['identity_confidence'] = 'm17d_tx_src';
             $row['m17_source_raw'] = $srcRaw;
+            $row['m17_endpoint'] = strtolower($m[3]) . ' ' . strtoupper($m[4]);
             $rows[] = $row;
             $openTx = count($rows) - 1;
             continue;
         }
-        if (preg_match('/M17 TX END\s+frames=([0-9]+)\s+duration=([0-9.]+)/i', $line, $m)) {
+        if (preg_match('/M17 TX END\s+frames=([0-9]+)(?:\s+[A-Za-z_]+=[^\s]+)*?\s+duration=([0-9]+(?:\.[0-9]+)?)/i', $line, $m)) {
             if ($openTx !== null && isset($rows[$openTx])) {
                 $rows[$openTx]['dur'] = number_format((float)$m[2], 1, '.', '');
                 $openTx = null;
@@ -113,7 +128,7 @@ function dc_adapter_m17d(string $tzName): array {
     $activeFlag = strtolower((string)($state['active'] ?? 'false')) === 'true';
     $target = trim((string)($state['target'] ?? ''));
     $processAlive = dc_m17d_process_alive();
-    $rows = dc_m17d_rows_from_log($logFile, $target, $tzName);
+    $rows = dc_m17d_rows_from_log($logFile, $target, $tzName, (string)($state['host'] ?? ''), (string)($state['module'] ?? ''));
     $lastHeard = '--'; $lastSignal = 0;
     if ($rows) {
         $lastHeard = (string)($rows[0]['callsign_display'] ?? $rows[0]['callsign'] ?? '--');

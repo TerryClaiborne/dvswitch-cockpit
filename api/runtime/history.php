@@ -76,60 +76,109 @@ function dc_merge_prefer_useful_row(array $preferred, array $fallback): array {
     // row with blanks. This prevents mode switches from turning Dur(s) back
     // into -- for already-known activity rows.
     foreach (['dur', 'loss', 'ber', 'callsign_display', 'dmr_id', 'qrz_url', 'callsign_lookup'] as $field) {
-        if (!dc_merge_value_is_useful($preferred[$field] ?? '') && dc_merge_value_is_useful($fallback[$field] ?? '')) {
+        if ((!dc_merge_value_is_useful($preferred[$field] ?? '') && dc_merge_value_is_useful($fallback[$field] ?? ''))
+            || ($field === 'dur' && !is_numeric($preferred[$field] ?? '') && is_numeric($fallback[$field] ?? ''))) {
             $preferred[$field] = $fallback[$field];
         }
     }
     return $preferred;
 }
 
-function dc_history_row_is_local(array $row): bool {
-    return strtoupper((string)($row['src'] ?? '')) === 'LNET';
+// Native playback is generated locally, not received from a network. Older
+// Cockpit versions persisted P25/NXDN playback with the outgoing LNet label.
+function dc_history_normalize_direction(array $row): array {
+    if (!empty($row['p25_local_echo']) || !empty($row['nxdn_local_echo'])) {
+        $row['src'] = 'Local';
+    }
+    return $row;
 }
 
-function dc_history_dedupe_local_rows(array $rows): array {
-    $seen = [];
-    $out = [];
-    foreach ($rows as $row) {
-        if (dc_history_row_is_local($row)) {
-            $key = implode('|', [
-                (string)($row['utc'] ?? ''),
-                (string)($row['mode'] ?? ''),
-                (string)($row['callsign'] ?? ''),
-                (string)($row['src'] ?? ''),
-                (string)($row['dur'] ?? ''),
-            ]);
-            if (isset($seen[$key])) {
-                continue;
-            }
-            $seen[$key] = true;
-        }
-        $out[] = $row;
-    }
-    return $out;
+function dc_history_row_is_local(array $row): bool {
+    return in_array(strtoupper((string)($row['src'] ?? '')), ['LNET', 'RF', 'LOCAL'], true);
+}
+
+// The old BM/IPSC3/M17 parsers could attach the current connection target to
+// every event in a retained log. Only reconcile a cached variant when a
+// unique authoritative event is present in the current parser output. Never
+// collapse rows merely because they belong to the same Parrot session.
+function dc_history_native_reconcile_key(array $row): ?string {
+    $confidence = (string)($row['identity_confidence'] ?? '');
+    $mode = (string)($row['mode'] ?? '');
+    $prefixes = ['DMR/BM'=>'bmtd_', 'DMR/IPSC3'=>'ipsc3d_', 'M17'=>'m17d_'];
+    if (!isset($prefixes[$mode]) || !str_starts_with($confidence, $prefixes[$mode])) return null;
+    $utc = (string)($row['utc'] ?? '');
+    $station = (string)($row['m17_source_raw'] ?? $row['callsign'] ?? '');
+    $direction = (string)($row['src'] ?? '');
+    if ($utc === '' || $station === '' || $station === '--' || $direction === '') return null;
+    return json_encode([$mode, $utc, $station, $direction], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+}
+
+function dc_history_exact_key(array $row): string {
+    return json_encode([
+        (string)($row['utc'] ?? ''), (string)($row['mode'] ?? ''),
+        (string)($row['m17_source_raw'] ?? $row['callsign'] ?? ''), (string)($row['target'] ?? ''),
+        (string)($row['src'] ?? ''), (string)($row['ipsc3_slot'] ?? ''),
+        (string)($row['ipsc3_server'] ?? ''),
+        (string)($row['m17_endpoint'] ?? ''),
+    ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
 }
 
 function dc_merge_history(array $existing, array $current): array {
     $map = [];
-    foreach (array_merge($current, $existing) as $row) {
-        $key = implode('|', [
-            (string)($row['utc'] ?? ''),
-            (string)($row['mode'] ?? ''),
-            (string)($row['callsign'] ?? ''),
-            (string)($row['target'] ?? ''),
-            (string)($row['src'] ?? ''),
-        ]);
-
-        if (!isset($map[$key])) {
-            $map[$key] = $row;
-        } else {
-            $map[$key] = dc_merge_prefer_useful_row($map[$key], $row);
+    $authoritative = [];
+    foreach ($current as $row) {
+        $row = dc_history_normalize_direction($row);
+        $key = dc_history_exact_key($row);
+        $map[$key] = isset($map[$key]) ? dc_merge_prefer_useful_row($map[$key], $row) : $row;
+        $native = dc_history_native_reconcile_key($row);
+        if ($native !== null) $authoritative[$native][$key] = true;
+    }
+    foreach ($existing as $row) {
+        $row = dc_history_normalize_direction($row);
+        $key = dc_history_exact_key($row);
+        $native = dc_history_native_reconcile_key($row);
+        if ($native !== null && isset($authoritative[$native]) && count($authoritative[$native]) === 1) {
+            $candidate = array_key_first($authoritative[$native]);
+            $new = $map[$candidate];
+            // Do not conflate separate slots or servers when those are known.
+            $compatible = true;
+            foreach (['ipsc3_slot', 'ipsc3_server', 'm17_endpoint'] as $field) {
+                if (!empty($row[$field]) && !empty($new[$field]) && $row[$field] !== $new[$field]) $compatible = false;
+            }
+            if ($compatible) {
+                // A previously verified M17 display name stays with its logged
+                // endpoint when the state file no longer supplies a name.
+                if (($new['mode'] ?? '') === 'M17' && !empty($new['m17_endpoint'])
+                    && ($row['m17_endpoint'] ?? '') === $new['m17_endpoint']
+                    && str_starts_with((string)($row['target'] ?? ''), 'M17-')
+                    && !str_starts_with((string)($new['target'] ?? ''), 'M17-')) {
+                    $map[$candidate]['target'] = $row['target'];
+                }
+                $key = $candidate;
+            }
         }
+        $map[$key] = isset($map[$key]) ? dc_merge_prefer_useful_row($map[$key], $row) : $row;
     }
     $rows = array_values($map);
     usort($rows, fn($a,$b) => strcmp((string)($b['utc'] ?? ''), (string)($a['utc'] ?? '')));
-    $rows = dc_history_dedupe_local_rows($rows);
-    return array_slice($rows, 0, 120);
+    // Busy RX traffic must not evict the most recent local transmissions
+    // before the separate Local Activity table can display them. Preserve a
+    // small reserve in each direction, then fill the same bounded history.
+    $selected = [];
+    $local = 0; $network = 0;
+    foreach ($rows as $i => $row) {
+        if (dc_history_row_is_local($row)) {
+            if ($local++ < 24) $selected[$i] = true;
+        } elseif (strtoupper((string)($row['src'] ?? '')) === 'NET') {
+            if ($network++ < 24) $selected[$i] = true;
+        }
+    }
+    foreach ($rows as $i => $row) {
+        if (count($selected) >= 120) break;
+        $selected[$i] = true;
+    }
+    ksort($selected);
+    return array_values(array_intersect_key($rows, $selected));
 }
 function dc_history_duplicate_key(array $row): string {
     $station = (string)($row['callsign_display'] ?? ($row['callsign'] ?? ''));
@@ -185,7 +234,7 @@ function dc_history_remove_cross_mode_duplicates(array $rows): array {
     $out = [];
     foreach ($rows as $row) {
         $mode = (string)($row['mode'] ?? '');
-        if ($mode === 'DMR/BM' && isset($digitalKeys[dc_history_duplicate_key($row)])) {
+        if ($mode === 'DMR/BM' && !str_starts_with((string)($row['identity_confidence'] ?? ''), 'bmtd_') && isset($digitalKeys[dc_history_duplicate_key($row)])) {
             continue;
         }
 
@@ -193,7 +242,7 @@ function dc_history_remove_cross_mode_duplicates(array $rows): array {
         // because Analog_Bridge is still in DMR mode. If a BM row has the same
         // station/target/source as a nearby real DMR/TGIF row, drop the fake BM
         // copy while preserving real BM rows such as the current BM talkgroup.
-        if ($mode === 'DMR/BM') {
+        if ($mode === 'DMR/BM' && !str_starts_with((string)($row['identity_confidence'] ?? ''), 'bmtd_')) {
             $key = dc_history_station_target_key($row);
             $epoch = dc_history_row_epoch($row);
 
@@ -254,10 +303,13 @@ function dc_history_parrot_display_key(array $row): string {
     return implode('|', [
         (string)($row['utc'] ?? ''),
         $mode,
-        dc_history_display_station($row),
+        dc_history_native_reconcile_key($row) !== null ? (string)($row['callsign'] ?? '') : dc_history_display_station($row),
         $target,
         $src,
         (string)($row['dur'] ?? ''),
+        (string)($row['ipsc3_slot'] ?? ''),
+        (string)($row['ipsc3_server'] ?? ''),
+        (string)($row['m17_endpoint'] ?? ''),
     ]);
 }
 

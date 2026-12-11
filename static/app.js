@@ -18,19 +18,22 @@ function modeClass(mode){
 }
 function modeCell(r){
   const mode=String(r.mode||'--')
-  return `<span class="mode-badge ${modeClass(mode)}">${s(mode)}</span>`
+  const voice=mode==='YSF'&&['DN','VD1','VW'].includes(r.ysf_voice_mode)?' '+r.ysf_voice_mode:''
+  return `<span class="mode-badge ${modeClass(mode)}">${s(mode+voice)}</span>`
 }
 function callsignCell(r){
   const raw=String(r.callsign??'--')
   const display=String(r.callsign_display||raw||'--')
-  const id=String(r.dmr_id||(/^\d+$/.test(raw)?raw:''))
-  const title=id?`DMR ID ${id}`:display
+  const isNxdn=String(r.mode||'').toUpperCase()==='NXDN' && Boolean(r.nxdn_id)
+  const id=String(isNxdn?r.nxdn_id:(r.dmr_id||(/^\d+$/.test(raw)?raw:'')))
+  const title=id?`${isNxdn?'NXDN':'DMR'} ID ${id}`:display
   const sub=(id && display!==id)?`<span class="dmr-id">${s(id)}</span>`:''
   if(r.qrz_url){return `<a class="qrz-link" href="${a(r.qrz_url)}" target="_blank" rel="noopener noreferrer" title="${a(title)}">${s(display)}<span class="qrz-open">↗</span></a>${sub}`}
   return `<span class="station-plain">${s(display)}</span>`
 }
 function targetCell(r){
-  return `<span class="target-text ${modeClass(r.mode)}">${s(r.target||'--')}</span>`
+  const dg=r.mode==='YSF'&&Number.isInteger(r.ysf_dgid)&&r.ysf_dgid>=0&&r.ysf_dgid<=127?' · DG-ID '+r.ysf_dgid:''
+  return `<span class="target-text ${modeClass(r.mode)}">${s(r.target||'--')}${s(dg)}</span>`
 }
 function qualityCell(r){
   const loss=String(r.loss??'').trim()
@@ -124,22 +127,28 @@ function apply(d){
  t('mode-dstar',stateLabel(d.provider,'D-Star',d.connection_state))
  t('mode-p25',stateLabel(d.provider,'P25',d.connection_state))
  t('mode-nxdn',stateLabel(d.provider,'NXDN',d.connection_state))
- const direct=d.audio_path_kind==='native'||d.audio_path_kind==='unknown'
+ const direct=d.audio_path_kind!=='legacy'
+ const legacyControls=d.legacy_available===true && !direct
+ for(const id of ['legacy-controls','action-status']){const e=document.getElementById(id);if(e){e.hidden=!legacyControls;e.style.display=legacyControls?'':'none'}}
+ const audioSetting=direct?(d.agc_enabled===true?'On':d.agc_enabled===false?'Off':'--'):(d.mute||'--')
+ t('left-audio-setting-label',direct?'AGC':'Mute')
+ t('footer-audio-setting-label',direct?'AGC':'Mute')
+ t('left-mute',audioSetting)
  t('footer-audio-label',direct?'Audio':'AB Version')
  t('footer-ab-version',direct?(d.audio_backend||'--'):(d.ab_version||'--'))
- t('footer-mute',d.mute||'--')
+ t('footer-mute',audioSetting)
  t('footer-last-tune',d.last_heard||d.last_tune||'--')
  t('footer-usrp-rx',d.usrp_rx_port||'--')
  t('footer-usrp-tx',d.usrp_tx_port||'--')
- t('logs-path',d.log_source||'/var/log/dvswitch/Analog_Bridge.log')
+ t('logs-path',d.log_source||'--')
  const gain=v=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:Number(v)
  const rx=gain(d.usrp_rx_gain), tx=gain(d.usrp_tx_gain)
  const width=(v,max)=>v===null?0:Math.max(direct?0:10,Math.min(100,Math.round(v/max*100)))
  w('meter-rx-gain',width(rx,direct?8:4))
  w('meter-tx-gain',width(tx,direct?2:1))
- w('meter-usrp',60)
- w('meter-dv3000',46)
- w('node-mini-meter',d.connection_state==='Connected' ? (d.provider==='BrandMeister'?72:((d.provider==='TGIFD')?58:48)) : 32)
+ w('meter-usrp',d.usrp_rx_port&&d.usrp_tx_port?100:0)
+ w('meter-dv3000',d.vocoder_status&&d.vocoder_status!=='--'?100:0)
+ w('node-mini-meter',d.connection_state==='Connected'?100:0)
  t('meter-rx-text',`RX Gain ${rx??'--'}`)
  t('meter-tx-text',`TX Gain ${tx??'--'}`)
  t('meter-usrp-text',`USRP ${d.usrp_rx_port||'--'} / ${d.usrp_tx_port||'--'}`)
@@ -154,7 +163,14 @@ function apply(d){
    status.textContent='Service control verified'
  }
 }
-async function refresh(){try{const r=await fetch('api/runtime_status.php?_='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('runtime status unavailable');apply(await r.json())}catch(e){t('hero-title','Runtime status load failed');t('summary-line-1','Could not read live runtime sources');t('summary-line-2','(check api/runtime_status.php)')}}
+let runtimeRefreshInFlight = false;
+async function refresh(){
+  if(runtimeRefreshInFlight) return;
+  runtimeRefreshInFlight = true;
+  try{const r=await fetch('api/runtime_status.php?_='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('runtime status unavailable');apply(await r.json())}
+  catch(e){t('hero-title','Runtime status load failed');t('summary-line-1','Could not read live runtime sources');t('summary-line-2','(check api/runtime_status.php)')}
+  finally{runtimeRefreshInFlight=false;}
+}
 async function serviceAction(btn){
   const action=btn.getAttribute('data-service-action')
   const service=btn.getAttribute('data-service-name')
@@ -162,7 +178,7 @@ async function serviceAction(btn){
   if(!cockpitState.canRestartServices){
     if(status){
       status.className='action-status err'
-      status.textContent='LOGIN REQUIRED - SIGN IN TO CONTROL DVSWITCH COCKPIT'
+      status.textContent='LOGIN REQUIRED - SIGN IN TO CONTROL ALLTUNE2 COCKPIT'
     }
     return
   }
@@ -228,10 +244,10 @@ async function checkForUpdate(){
     if(isRemoteVersionNewer(local,remote)){
       bolt.classList.add('update-available')
       bolt.title=`Update available: ${local} → ${remote}`
-      bolt.setAttribute('aria-label',`DVSwitch Cockpit update available: ${local} to ${remote}`)
+      bolt.setAttribute('aria-label',`AllTune2 Cockpit update available: ${local} to ${remote}`)
     }else{
       bolt.classList.remove('update-available')
-      bolt.title='DVSwitch Cockpit is up to date'
+      bolt.title='AllTune2 Cockpit is up to date'
     }
   }catch(e){
     bolt.classList.remove('update-available')
@@ -251,9 +267,12 @@ document.addEventListener('DOMContentLoaded',function(){
 
 
 (function(){
+  const ribbonInFlight = new WeakSet();
   function refreshRibbon(root){
+    if (ribbonInFlight.has(root)) return;
     const endpoint = root.getAttribute('data-endpoint');
     if (!endpoint) return;
+    ribbonInFlight.add(root);
 
     fetch(endpoint, {cache: 'no-store'})
       .then(function(res){
@@ -266,7 +285,8 @@ document.addEventListener('DOMContentLoaded',function(){
           if (node) node.textContent = data[key];
         });
       })
-      .catch(function(){});
+      .catch(function(){})
+      .finally(function(){ ribbonInFlight.delete(root); });
   }
 
   function initSystemRibbon(){

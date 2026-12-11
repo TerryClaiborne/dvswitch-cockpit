@@ -1,60 +1,36 @@
-# Install DVSwitch Cockpit
+# Install AllTune2 Cockpit
 
-DVSwitch Cockpit is a PHP/Apache dashboard for ASL3 / DVSwitch systems.
+AllTune2 Cockpit (formerly DVSwitch Cockpit) is a PHP/Apache status dashboard for ASL3 systems. It supports AllTune2's eight native digital backends and compatible legacy DVSwitch installations. It does not connect or disconnect networks.
 
-It reads live runtime files and logs. It does **not** perform network connect/disconnect actions.
+## Fresh installation
 
-## Standard install
-
-From the project directory:
+Use a root shell or an account with permission to create the checkout under `/var/www/html`:
 
 ```bash
+cd /var/www/html
+git clone https://github.com/TerryClaiborne/dvswitch-cockpit.git dvswitch_cockpit
+cd dvswitch_cockpit
 sudo ./setup_dvswitch_cockpit.sh
 ```
 
-Then open:
+Open `http://YOUR-NODE-IP/dvswitch_cockpit/` (or the configured HTTPS URL).
 
-```text
-http://<node-ip>/dvswitch_cockpit/
+The installer runs in place, checks dependencies and the native and legacy adapters, provisions the private authentication and writable cache directories, and validates sudoers and Apache integration. DVSwitch is optional. Legacy restart permissions are limited to the supported bridge services; native audio is monitoring-only.
+
+## Updating an existing installation
+
+```bash
+cd /var/www/html/dvswitch_cockpit
+git pull origin main
+sudo ./setup_dvswitch_cockpit.sh
 ```
 
-The installer:
+Use the checkout owner's account for Git operations. Older web-owned installations are converted to root-owned source by setup. Do not blindly reset or clean a checkout with local changes. Protect the existing installation before resolving conflicts. Normal setup preserves authentication, history and subscriber lookup data, and prints a protected integration recovery path. Check that the dashboard and runtime API work after setup. See [README.md](../README.md) for recovery, authentication and troubleshooting details.
 
-- copies the web files into `/var/www/html/dvswitch_cockpit`
-- writes `/etc/sudoers.d/dvswitch-cockpit-services`
-- allows the web UI to restart `analog_bridge.service` and `mmdvm_bridge.service`
-- allows a read-only Asterisk `rpt nodes` check for systems that use a private DVSwitch audio node
+## Native and legacy integration
 
-## Stock ASL3 / DVSwitch systems
-
-A stock install should still show:
-
-- Analog Bridge status from `/tmp/ABInfo_*.json`
-- stock DMR/BrandMeister activity from `Analog_Bridge.log`
-- YSF/D-Star/P25/NXDN activity from MMDVM Bridge logs when available
-- restart buttons for Analog Bridge and MMDVM Bridge
-
-## Optional integrations
-
-The cockpit can also detect:
-
-- BM/STFU when STFU is installed and running
-- AllTune2 BMTD / BrandMeister when present
-- AllTune2 TGIFD when present
-- AllTune2 M17D when present
-- AllTune2 IPSC3D when present
-- AllTune2 private-node state when `/var/www/html/alltune2/config.ini` exists and Asterisk `rpt nodes` can be read
-
-All AllTune2 integrations use the production tree at `/var/www/html/alltune2`.
-
-Those integrations are optional and are not required for a normal ASL3 / DVSwitch install.
+Native monitoring detects BMTD, TGIFD, IPSC3D, M17D, P25D, NXDND, YSFD and DSTARD in the AllTune2 production tree `/var/www/html/alltune2`. Compatible legacy status sources and logs are read when present; DVSwitch databases and bridge configuration are not modified.
 
 ## Runtime/cache location
 
-The installer creates and maintains:
-
-```text
-/var/www/html/dvswitch_cockpit/data/cache/
-```
-
-This directory stores generated Cockpit cache/state files. The installer migrates older Cockpit cache files from `/tmp/dvswitch_cockpit_*.json` and `/var/cache/dvswitch-cockpit/` when present, then removes only those exact old Cockpit-created files after a successful copy.
+Generated files reside under `/var/www/html/dvswitch_cockpit/data/cache/`. Setup imports supported older cache files only when the destination does not already exist. Authentication resides under `data/private/`; it and the runtime cache are excluded from Git and protected from direct browser access.

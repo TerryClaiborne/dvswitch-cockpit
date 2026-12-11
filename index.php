@@ -22,7 +22,7 @@ $dvcAssetVersion = $dvcVersion . '-' . max(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DVSwitch Cockpit</title>
+  <title>AllTune2 Cockpit</title>
   <link rel="stylesheet" href="static/app.css?v=<?= htmlspecialchars($dvcAssetVersion, ENT_QUOTES) ?>">
   <link rel="stylesheet" href="static/theme.css?v=<?= htmlspecialchars($dvcAssetVersion, ENT_QUOTES) ?>">
   <script src="static/theme.js?v=<?= htmlspecialchars($dvcAssetVersion, ENT_QUOTES) ?>"></script>
@@ -47,9 +47,9 @@ $dvcAssetVersion = $dvcVersion . '-' . max(
       </div>
 
       <div class="title-center">
-        <h1 class="app-title">DVSwitch Cockpit <a id="update-bolt" class="update-bolt" href="https://github.com/TerryClaiborne/dvswitch-cockpit" target="_blank" rel="noopener noreferrer" data-current-version="<?= htmlspecialchars($dvcVersion, ENT_QUOTES) ?>" title="" aria-label="DVSwitch Cockpit update available">⚡</a></h1>
+        <h1 class="app-title">AllTune2 Cockpit <a id="update-bolt" class="update-bolt" href="https://github.com/TerryClaiborne/dvswitch-cockpit" target="_blank" rel="noopener noreferrer" data-current-version="<?= htmlspecialchars($dvcVersion, ENT_QUOTES) ?>" title="" aria-label="AllTune2 Cockpit update available">⚡</a></h1>
         <p class="app-subtitle">
-          Modern dashboard for AllStarLink 3 / DVSwitch
+          Modern dashboard for AllStarLink 3 digital networks
           <span class="subtitle-sep">•</span>
           <a class="repo-link" href="https://github.com/TerryClaiborne/dvswitch-cockpit" target="_blank" rel="noopener noreferrer">GitHub Repo</a>
         </p>
@@ -92,7 +92,7 @@ $dvcAssetVersion = $dvcVersion . '-' . max(
       </div>
     </section>
 
-    <section class="dashboard-grid dashboard-grid-single" style="grid-template-columns:250px minmax(0,1fr) 230px; align-items:stretch;">
+    <section class="dashboard-grid dashboard-grid-single">
       <aside class="panel left-panel">
         <div class="panel-head">
           <h3>Node Status</h3>
@@ -117,22 +117,22 @@ $dvcAssetVersion = $dvcVersion . '-' . max(
           <div class="service-pill card-dark"><span>Gateway <strong id="left-gw">--</strong></span><span class="live-dot"></span></div>
           <div class="service-pill card-dark"><span>Target</span><span class="ok-text" id="left-target">--</span></div>
           <div class="service-pill card-dark"><span id="left-status-label">Last Tune</span><span class="ok-text" id="left-last-tune">--</span></div>
-          <div class="service-pill card-dark"><span>Mute</span><span class="ok-text" id="left-mute">--</span></div>
+          <div class="service-pill card-dark"><span id="left-audio-setting-label">AGC</span><span class="ok-text" id="left-mute">--</span></div>
           <div class="service-pill card-dark"><span>Source File</span><span class="stop-text" id="left-source">--</span></div>
         </div>
 
-        <div class="control-buttons vertical">
+        <div class="control-buttons vertical" id="legacy-controls" hidden style="display:none">
           <button class="action-btn" data-service-action="restart" data-service-name="analog_bridge">Restart Analog Bridge</button>
           <button class="action-btn" data-service-action="restart" data-service-name="mmdvm_bridge">Restart MMDVM Bridge</button>
           <button class="action-btn" data-service-action="restart" data-service-name="both">Restart Analog + MMDVM</button>
         </div>
-        <div class="action-status" id="action-status">Service actions ready.</div>
+        <div class="action-status" id="action-status" hidden style="display:none">Service actions ready.</div>
       </aside>
 
-      <section class="center-column center-column-single" style="display:flex; flex-direction:column; gap:14px;">
-        <section class="panel center-top-panel" style="height:330px; display:flex; flex-direction:column;">
+      <section class="center-column center-column-single">
+        <section class="panel center-top-panel gateway-panel">
           <div class="section-title">Gateway Activity</div>
-          <div class="table-wrap card-dark table-wrap-tall" style="flex:1 1 auto; min-height:250px; max-height:250px;">
+          <div class="table-wrap card-dark table-wrap-tall">
             <table class="activity-table" id="gateway-table">
               <thead>
                 <tr><th>Time</th><th>Mode</th><th>Station</th><th>Target</th><th>Src</th><th>Dur(s)</th><th>Quality</th></tr>
@@ -141,17 +141,17 @@ $dvcAssetVersion = $dvcVersion . '-' . max(
             </table>
           </div>
           <div class="gateway-footer-bar footer-bar">
-            <span><span id="footer-audio-label">AB Version</span>: <strong id="footer-ab-version">--</strong></span>
-            <span>Mute: <strong id="footer-mute">--</strong></span>
+            <span><span id="footer-audio-label">Audio</span>: <strong id="footer-ab-version">--</strong></span>
+            <span><span id="footer-audio-setting-label">AGC</span>: <strong id="footer-mute">--</strong></span>
             <span>Last Heard: <strong id="footer-last-tune">--</strong></span>
             <span>USRP RX: <strong id="footer-usrp-rx">--</strong></span>
             <span>USRP TX: <strong id="footer-usrp-tx">--</strong></span>
           </div>
         </section>
 
-        <section class="panel center-top-panel" style="height:205px; display:flex; flex-direction:column;">
+        <section class="panel center-top-panel local-panel">
           <div class="section-title">Local Activity</div>
-          <div class="table-wrap card-dark table-wrap-tall" style="flex:1 1 auto; min-height:145px; max-height:145px;">
+          <div class="table-wrap card-dark table-wrap-tall">
             <table class="activity-table" id="local-table">
               <thead>
                 <tr><th>Time</th><th>Mode</th><th>Station</th><th>Target</th><th>Src</th><th>Dur(s)</th><th>Quality</th></tr>

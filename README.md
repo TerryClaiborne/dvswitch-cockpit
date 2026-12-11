@@ -1,13 +1,12 @@
-# DVSwitch Cockpit
+# AllTune2 Cockpit
 
-## Modern Status Dashboard for ASL3 + DVSwitch
+## Modern Status Dashboard for ASL3 Digital Networks
 
-✅ Built for ASL3 + DVSwitch on Debian-based systems  
-✅ Works with normal DVSwitch installs  
-✅ Expanded BrandMeister, TGIF, M17, and IPSC3 support when AllTune2 is present
-✅ No network control logic added  
+- ✅ Built for ASL3 on Debian-based systems
+- ✅ Supports AllTune2 native digital backends without requiring DVSwitch
+- ✅ Retains legacy DVSwitch monitoring when available
 
-DVSwitch Cockpit is a modern web dashboard for watching what your ASL3 / DVSwitch node is doing.
+AllTune2 Cockpit (formerly DVSwitch Cockpit) lets you see what is happening on your ASL3 node and digital networks. It works with AllTune2 and with existing DVSwitch installations.
 
 It gives you one clean place to see:
 
@@ -20,19 +19,15 @@ It gives you one clean place to see:
 - clickable QRZ callsign links
 - YSF quality information when available
 - light and dark themes with a remembered browser preference
-- Analog_Bridge and MMDVM_Bridge restart buttons
-
-Simple. Clean. Read-only where it should be.
+- Analog_Bridge and MMDVM_Bridge restart buttons when using DVSwitch
 
 ---
 
-## ✨ What DVSwitch Cockpit can do
+## ✨ What AllTune2 Cockpit can do
 
-DVSwitch Cockpit is meant to be a one-screen status cockpit.
+With Cockpit, you can:
 
-With it, you can:
-
-- see whether your node is on BrandMeister, TGIF, YSF, D-Star, P25, NXDN, or another supported mode
+- see whether your node is on BrandMeister, TGIF, IPSC3, M17, YSF, D-Star, P25 or NXDN
 - see the current talkgroup / target
 - see recent Gateway Activity
 - see recent Local Activity
@@ -40,17 +35,15 @@ With it, you can:
 - click resolved callsigns to open QRZ
 - see YSF duration, loss, and BER when the backend provides it
 - switch between dark and light themes, with the choice remembered in the browser
-- restart Analog_Bridge
-- restart MMDVM_Bridge
-- restart Analog_Bridge + MMDVM_Bridge together
+- restart Analog_Bridge, MMDVM_Bridge, or both when using DVSwitch
 
----  
+---
 
 ### Dark Theme
 
 <p align="center">
   <a href="screenshot-dark.png">
-    <img src="screenshot-dark.png" alt="DVSwitch Cockpit dark theme dashboard" width="850">
+    <img src="screenshot-dark.png" alt="AllTune2 Cockpit dark theme dashboard" width="850">
   </a>
 </p>
 
@@ -58,54 +51,52 @@ With it, you can:
 
 <p align="center">
   <a href="screenshot-light.png">
-    <img src="screenshot-light.png" alt="DVSwitch Cockpit light theme dashboard" width="850">
+    <img src="screenshot-light.png" alt="AllTune2 Cockpit light theme dashboard" width="850">
   </a>
 </p>
 
 <p align="center">
-  <em>DVSwitch Cockpit includes matching dark and light themes while preserving the color-coded activity and network information.</em>
+  <em>AllTune2 Cockpit includes matching dark and light themes while preserving the color-coded activity and network information.</em>
 </p>
 
 ---
 
-## Native USRP Audio Support
+## Native Digital Networks
 
-When used with AllTune2 v1.80.16 or later, DVSwitch Cockpit
-displays the native audio paths for:
+AllTune2 Cockpit displays activity from all eight of AllTune2's native digital backends:
 
-- BrandMeister: BMTD + direct USRP
-- TGIF: TGIFD + direct USRP
-- IPSC3: IPSC3D + direct USRP
-- M17: M17D + direct USRP
+| Network | Backend |
+|---|---|
+| BrandMeister | BMTD |
+| TGIF | TGIFD |
+| IPSC3 | IPSC3D |
+| M17 | M17D |
+| P25 | P25D |
+| NXDN | NXDND |
+| YSF/FCS | YSFD |
+| D-Star | DSTARD |
 
-Native TGIFD receive and transmit activity is supported,
-including station identification and transmission duration.
+See the active network, target, recent transmissions, audio settings and system information at a glance. DVSwitch is not required when using AllTune2's native backends.
 
-Traditional DVSwitch digital-network monitoring remains unchanged.
+If you still use DVSwitch, Cockpit can continue to display its activity and audio information. The bridge restart buttons are only available when applicable.
 
 ---
 
-## 🚫 What DVSwitch Cockpit does not do
+## 🚫 What AllTune2 Cockpit does not do
 
-DVSwitch Cockpit does **not** connect or disconnect networks or talkgroups.
+Cockpit is a monitoring dashboard. To connect or disconnect digital networks and change talkgroups or reflectors, use [AllTune2](https://github.com/TerryClaiborne/alltune2) or your existing DVSwitch controller.
 
-It does not add network control logic. It is a status dashboard with limited service restart controls.
-
-If you need mode or talkgroup control, use your normal DVSwitch tools or another controller.
-
-When used with AllTune2, its DVSwitch button opens DVSwitch Cockpit when Cockpit is installed. If DVSwitch Cockpit is not installed, AllTune2 falls back to the standard DVSwitch Dashboard.
-
-For full network control and expanded digital-network integration, use DVSwitch Cockpit with AllTune2.
+Although the name has changed, the original GitHub repository, installation directory and browser address are the same. Existing users can update normally.
 
 ---
 
 ## 🚀 Fresh install
 
-Run this on your ASL3 / DVSwitch node:
+Install on your working ASL3 node with AllTune2 or DVSwitch:
 
 ```bash
 cd /var/www/html
-git clone https://github.com/TerryClaiborne/dvswitch-cockpit.git dvswitch_cockpit
+sudo git clone https://github.com/TerryClaiborne/dvswitch-cockpit.git dvswitch_cockpit
 cd dvswitch_cockpit
 sudo ./setup_dvswitch_cockpit.sh
 ```
@@ -116,26 +107,25 @@ Open:
 http://YOUR-NODE-IP/dvswitch_cockpit/
 ```
 
-
 ---
 
 ## 🔄 Update
 
-Run this from the Cockpit directory:
-
 ```bash
 cd /var/www/html/dvswitch_cockpit
-git pull origin main
+sudo git pull origin main
 sudo ./setup_dvswitch_cockpit.sh
 ```
 
-Always run the setup script after `git pull`.
+Always run setup after updating. Your existing login settings and saved activity history are kept. Refresh the browser with Ctrl+F5 when finished.
+
+If setup reports an error, keep the backup location it prints and contact support before attempting another installation.
 
 ---
 
 ## Apache Logging After ASL3 Updates
 
-ASL3 appliance updates may replace Apache site configurations and remove shared access-log polling filters. After an ASL3 appliance update, rerun the DVSwitch Cockpit installer to restore shared filtering while preserving normal request logging:
+If an ASL3 update causes Cockpit to fill your Apache access log with repeated status requests, run setup again:
 
 ```bash
 cd /var/www/html/dvswitch_cockpit
@@ -146,7 +136,7 @@ sudo ./setup_dvswitch_cockpit.sh
 
 ## 📂 Runtime/cache files
 
-DVSwitch Cockpit stores generated runtime/cache files here:
+AllTune2 Cockpit stores generated runtime/cache files here:
 
 ```text
 /var/www/html/dvswitch_cockpit/data/cache/
@@ -162,15 +152,6 @@ subscriber_ids.lastgood.csv
 ```
 
 These files are generated locally and ignored by Git.
-
-The repo includes this placeholder:
-
-```text
-data/cache/.gitkeep
-```
-
-That file only makes GitHub show the expected cache directory.
-
 
 ---
 
@@ -207,7 +188,7 @@ sudo rm -f /var/www/html/dvswitch_cockpit/data/cache/dmr_subscribers.json
 
 ## 🔁 Restart buttons
 
-The restart buttons require a sudoers rule so the web server can restart only the intended services.
+If you use DVSwitch, Cockpit can restart Analog_Bridge and MMDVM_Bridge. The buttons are not available when using AllTune2 native audio or when the services are unavailable. Setup takes care of the required permissions.
 
 The installer creates:
 
@@ -219,6 +200,8 @@ Verify it with:
 
 ```bash
 sudo visudo -cf /etc/sudoers.d/dvswitch-cockpit-services
+sudo visudo -c
+sudo apache2ctl configtest
 ```
 
 The restart buttons are limited to:
@@ -232,9 +215,11 @@ If optional web login is enabled, the dashboard stays visible while logged out, 
 
 ## 🔐 Optional web login and View Only mode
 
-DVSwitch Cockpit includes optional web login protection for service restart controls.
+AllTune2 Cockpit includes optional web login protection for service restart controls.
 
 This is disabled by default so normal local installs continue to work the same way after install or update.
+
+The login protects the DVSwitch bridge restart buttons. You can still view activity without signing in.
 
 When web login is disabled, Cockpit shows:
 
@@ -256,7 +241,6 @@ In View Only mode:
 - Local Activity still loads
 - DMR callsign lookup and QRZ links still work
 - restart buttons are disabled
-- backend service restart requests are rejected
 
 When you sign in, Cockpit shows:
 
@@ -267,8 +251,7 @@ Signed In / Logout
 In Signed In mode:
 
 - the dashboard works normally
-- restart buttons are enabled
-- protected service restart actions are allowed
+- restart buttons are enabled only when the supported legacy audio runtime is available and active
 
 Clicking Logout returns the dashboard to View Only mode.
 
@@ -320,7 +303,7 @@ sudo /var/www/html/dvswitch_cockpit/setup_dvswitch_cockpit.sh --set-admin-passwo
 
 ## 🔒 Web login config file
 
-The real local auth file is:
+Your login settings are stored in:
 
 ```text
 /var/www/html/dvswitch_cockpit/data/private/auth.ini
@@ -336,15 +319,7 @@ DVSWITCH_COCKPIT_ADMIN_PASSWORD_HASH=""
 
 Do **not** upload or commit the real `auth.ini` file.
 
-It is ignored by Git and blocked from browser access by the setup-installed Apache protection.
-
-To safely check the file without showing the password hash:
-
-```bash
-sudo grep -nE '^(DVSWITCH_COCKPIT_AUTH_ENABLED|DVSWITCH_COCKPIT_ADMIN_USER|DVSWITCH_COCKPIT_ADMIN_PASSWORD_HASH)=' \
-  /var/www/html/dvswitch_cockpit/data/private/auth.ini \
-  | sed 's/DVSWITCH_COCKPIT_ADMIN_PASSWORD_HASH=.*/DVSWITCH_COCKPIT_ADMIN_PASSWORD_HASH="[HIDDEN]"/'
-```
+This is a private file and is not accessible from your browser.
 
 To confirm it is blocked from browser access:
 
@@ -363,13 +338,13 @@ auth.ini HTTP 403
 
 ## 🌐 HTTPS, DDNS, and safe outside access
 
-Web login should be used over HTTPS if you expose Cockpit outside your local network.
+For access away from home, use a VPN such as Tailscale. Keep Cockpit on a trusted network; a password alone does not make it suitable for public internet access.
 
 Recommended options:
 
 - use Tailscale or another VPN for private outside access
 - use a DDNS/domain hostname with a trusted HTTPS certificate
-- avoid opening Cockpit directly to the public internet unless you understand the risk
+- avoid opening Cockpit directly to the public internet
 
 A local IP address such as:
 
@@ -393,8 +368,10 @@ will not be trusted for:
 YOUR-NODE-IP
 ```
 
-If the browser shows a certificate warning, check what certificate Apache is serving.
+If the browser shows a certificate warning, check what certificate Apache is serving:
 
+```bash
+openssl s_client -connect your-ddns-name.example.org:443 -servername your-ddns-name.example.org </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -dates
 ```
 
 Replace `your-ddns-name.example.org` with the real hostname you use in the browser.
@@ -427,26 +404,7 @@ Check the API:
 curl -ksS https://127.0.0.1/dvswitch_cockpit/api/runtime_status.php
 ```
 
-Check the auth state:
-
-```bash
-curl -ksS https://127.0.0.1/dvswitch_cockpit/api/runtime_status.php \
-  | python3 -c 'import json,sys; d=json.load(sys.stdin); print("can_restart_services=", d.get("can_restart_services")); print("auth=", d.get("auth"))'
-```
-
-If web login is enabled and you are logged out, you should see:
-
-```text
-can_restart_services= False
-'logged_in': False
-```
-
-If you are signed in, you should see:
-
-```text
-can_restart_services= True
-'logged_in': True
-```
+If the restart buttons are unavailable, check whether you are signed in and using DVSwitch rather than native AllTune2 audio.
 
 Clear Cockpit runtime history:
 
@@ -465,7 +423,7 @@ Re-run setup:
 
 ```bash
 cd /var/www/html/dvswitch_cockpit
-git pull origin main
+sudo git pull origin main
 sudo ./setup_dvswitch_cockpit.sh
 ```
 
@@ -485,31 +443,12 @@ sudo ./setup_dvswitch_cockpit.sh
 
 ## 📝 Notes
 
-DVSwitch Cockpit observes the existing DVSwitch runtime.
+Cockpit reads information from AllTune2 or DVSwitch. It does not change your network settings, audio configuration or subscriber database.
 
-It should not own, overwrite, or replace DVSwitch databases, Analog_Bridge configuration, MMDVM_Bridge configuration, or AllTune2 files.
+## Network-Specific Audio Information
 
-## Network-Specific Audio Information (v1.2.18)
+The audio panel follows the network you are using. For AllTune2 native networks, it shows the configured receive and transmit gains, vocoder, USRP ports and AGC setting. The gain bars show your configured settings, not live AGC measurements.
 
-DVSwitch Cockpit automatically selects audio information for
-the active network.
+If you are using DVSwitch, the panel shows the Analog_Bridge audio information and mute status instead.
 
-For AllTune2 native BMTD, TGIFD, IPSC3D and M17D backends,
-Cockpit displays:
-
-- Configured RX and TX gain values from the backend configuration.
-- Native AMBE or Codec2 vocoder identification.
-- Direct USRP audio path and configured port information.
-- Network-specific recent voice activity.
-- The active audio backend in the gateway footer.
-- N/A for the Analog Bridge mute indicator when native audio is active.
-
-Gain indicators accommodate the higher configured gain values
-used by native audio backends. They represent configured gain,
-not instantaneous AGC measurements.
-
-Traditional DVSwitch digital networks retain their Analog Bridge
-audio information and mute status.
-
-Cockpit reads audio configuration information without modifying
-backend configuration files or Analog_Bridge.ini.
+Cockpit does not change your audio settings. Make audio adjustments in the appropriate AllTune2 or DVSwitch configuration file.

@@ -1,5 +1,7 @@
 # Project Notes
 
+> Historical planning notes from the original DVSwitch Cockpit project. These describe the initial design, not the current release. See [README.md](../README.md) and [INSTALL.md](INSTALL.md) for current capabilities and installation instructions.
+
 ## Goal
 Build a modern, browser-based DVSwitch dashboard beside the original installation without modifying the original DVSwitch files.
 

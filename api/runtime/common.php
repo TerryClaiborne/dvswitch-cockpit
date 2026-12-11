@@ -2,9 +2,31 @@
 declare(strict_types=1);
 
 function dc_linesf(string $file, int $limit = 800): array {
-    if (!is_readable($file)) return [];
-    $lines = @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-    return is_array($lines) ? array_slice($lines, -$limit) : [];
+    // Bounded tail: the status endpoint must not allocate an entire radio log.
+    if ($limit <= 0 || !is_file($file) || !is_readable($file)) return [];
+    $f = @fopen($file, 'rb');
+    if (!$f) return [];
+    try {
+        $st = fstat($f);
+        if (!is_array($st) || ($st['mode'] & 0170000) !== 0100000) return [];
+        $size = (int)$st['size'];
+        $offset = max(0, $size - 1048576);
+        if ($offset > 0) {
+            if (fseek($f, $offset - 1) !== 0) return [];
+            $previous = fgetc($f);
+        } else { $previous = "\n"; }
+        if (fseek($f, $offset) !== 0) return [];
+        $raw = stream_get_contents($f, min(1048576, $size - $offset));
+        if (!is_string($raw) || $raw === '') return [];
+        if ($previous !== "\n") {
+            $nl = strpos($raw, "\n");
+            if ($nl === false) return [];
+            $raw = substr($raw, $nl + 1);
+        }
+        $lines = explode("\n", $raw);
+        $lines = array_values(array_filter(array_map(static fn($line) => rtrim($line, "\r"), $lines), static fn($line) => $line !== ''));
+        return array_slice($lines, -$limit);
+    } finally { fclose($f); }
 }
 
 function dc_abinfo_file(): ?string {
@@ -15,7 +37,7 @@ function dc_abinfo_file(): ?string {
 }
 
 function dc_service_state(string $service): string {
-    $out = @shell_exec('/bin/systemctl is-active ' . escapeshellarg($service) . ' 2>/dev/null');
+    $out = @shell_exec('/usr/bin/timeout -k 1 2 /bin/systemctl is-active ' . escapeshellarg($service) . ' 2>/dev/null');
     $out = trim((string)$out);
     return $out !== '' ? $out : 'unknown';
 }
@@ -56,7 +78,7 @@ function dc_process_running(array $patterns): bool {
 function dc_service_epoch_signature(array $services): string {
     $parts = [];
     foreach ($services as $service) {
-        $out = @shell_exec('/bin/systemctl show ' . escapeshellarg($service) . ' -p ActiveEnterTimestampMonotonic --value 2>/dev/null');
+        $out = @shell_exec('/usr/bin/timeout -k 1 2 /bin/systemctl show ' . escapeshellarg($service) . ' -p ActiveEnterTimestampMonotonic --value 2>/dev/null');
         $parts[] = $service . ':' . trim((string)$out);
     }
     return implode('|', $parts);
@@ -116,6 +138,9 @@ function dc_qrz_url(string $callsign): string {
 }
 
 function dc_detect_subscriber_file(): string {
+    foreach (['/var/lib/alltune2/subscriber_ids.csv', '/var/lib/alltune2/DMRIds.dat'] as $file) {
+        if (is_readable($file)) return $file;
+    }
     $iniCandidates = [
         '/opt/Analog_Bridge/Analog_Bridge.ini',
         '/etc/Analog_Bridge.ini',
@@ -424,9 +449,87 @@ function dc_lookup_dmr_callsign(string $id): string {
     return is_array($map) ? (string)($map[$id] ?? '') : '';
 }
 
+// NXDN identities have their own 16-bit namespace. Use a local database only;
+// no HTTP requests from the polling endpoint and no fallback to the DMR map.
+function dc_nxdn_parse_id_file(string $file): array {
+    $size = @filesize($file);
+    if (!is_file($file) || !is_readable($file) || !$size || $size > 8388608) return [];
+    $f = @fopen($file, 'rb'); if (!$f) return [];
+    $map = []; $conflict = []; $count = 0; $idIndex = 0; $callIndex = 1;
+    try {
+        while (($fields = fgetcsv($f, 8192, ',', '"', '')) !== false) {
+            if (++$count > 100000) return [];
+            if ($count === 1) {
+                $fields[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string)($fields[0] ?? ''));
+                $header = array_map(fn($v) => preg_replace('/[^a-z0-9]/', '', strtolower(trim((string)$v))), $fields);
+                $i = array_search('radioid', $header, true); if ($i === false) $i = array_search('nxdnid', $header, true); if ($i === false) $i = array_search('id', $header, true);
+                $j = array_search('callsign', $header, true); if ($j === false) $j = array_search('call', $header, true);
+                if ($i !== false && $j !== false) { $idIndex = $i; $callIndex = $j; continue; }
+            }
+            $id = trim((string)($fields[$idIndex] ?? '')); $call = strtoupper(trim((string)($fields[$callIndex] ?? '')));
+            if (!preg_match('/^[0-9]{1,5}$/D', $id) || (int)$id < 1 || (int)$id > 65535 || !dc_is_callsign_like($call)) continue;
+            $id = (string)(int)$id;
+            if (isset($conflict[$id])) continue;
+            if (isset($map[$id]) && $map[$id] !== $call) { unset($map[$id]); $conflict[$id] = true; continue; }
+            $map[$id] = $call;
+        }
+    } finally { fclose($f); }
+    return $map;
+}
+function dc_nxdn_subscriber_map(): array {
+    static $map = null;
+    if ($map !== null) return $map;
+    // Independent installation path first; legacy DVSwitch path is optional.
+    foreach (['/var/lib/alltune2/NXDN.csv','/var/lib/mmdvm/NXDN.csv'] as $file) {
+        clearstatcache(true, $file); $st = @stat($file);
+        if (!$st || !is_file($file) || !is_readable($file) || $st['size'] < 1 || $st['size'] > 8388608) continue;
+        $signature = hash('sha256', implode('|', [$file,$st['dev'],$st['ino'],$st['size'],$st['mtime'],$st['ctime']]));
+        $cache = dc_dmr_subscriber_cache_dir().'/nxdn_subscribers.json';
+        if (is_readable($cache) && @filesize($cache) <= 4194304) {
+            $c = json_decode((string)@file_get_contents($cache), true);
+            if (is_array($c) && ($c['signature'] ?? '') === $signature && is_array($c['map'] ?? null) && $c['map']) return $map = $c['map'];
+        }
+        $parsed = dc_nxdn_parse_id_file($file); if (!$parsed) continue;
+        clearstatcache(true, $file); $after = @stat($file);
+        if (!$after || array_intersect_key($after, array_flip(['dev','ino','size','mtime','ctime'])) !== array_intersect_key($st, array_flip(['dev','ino','size','mtime','ctime']))) continue;
+        $dir = dirname($cache);
+        if (is_dir($dir) && is_writable($dir)) {
+            $json = json_encode(['signature'=>$signature,'map'=>$parsed]);
+            if (is_string($json) && strlen($json) <= 4194304) {
+                $tmp = @tempnam($dir, '.nxdn-ids-');
+                if ($tmp !== false) { if (@file_put_contents($tmp,$json,LOCK_EX) !== false) { @chmod($tmp,0644); @rename($tmp,$cache); } if (is_file($tmp)) @unlink($tmp); }
+            }
+        }
+        return $map = $parsed;
+    }
+    return $map = [];
+}
+function dc_nxdn_enrich_identity(array $row, ?array $map = null): array {
+    $raw = trim((string)($row['callsign'] ?? ''));
+    unset($row['dmr_id'],$row['qrz_url'],$row['callsign_lookup']);
+    $row['callsign_display']=$raw; $row['nxdn_id']=$raw;
+    if (!preg_match('/^[0-9]{1,5}$/D',$raw) || (int)$raw < 1 || (int)$raw > 65535) return $row;
+    $local = strtoupper(trim((string)($row['nxdn_local_call'] ?? '')));
+    // A local fallback ID may be shared: never look it up as a remote station.
+    if (in_array(strtoupper((string)($row['src'] ?? '')), ['LNET', 'LOCAL'], true)) {
+        $call = dc_is_callsign_like($local) ? $local : '';
+        $source = 'nxdn_local_config';
+    } else {
+        $call = strtoupper(trim((string)(($map ?? dc_nxdn_subscriber_map())[(string)(int)$raw] ?? '')));
+        $source = 'nxdn_subscriber_ids';
+    }
+    if (dc_is_callsign_like($call)) {
+        $row['callsign_display'] = $call; $row['qrz_url'] = dc_qrz_url($call); $row['callsign_lookup'] = $source;
+    }
+    return $row;
+}
+
 function dc_enrich_row_identity(array $row): array {
     $raw = trim((string)($row['callsign'] ?? ''));
     if ($raw === '') return $row;
+    if (($row['mode']??'')==='NXDN' && ($row['identity_confidence']??'')==='nxdnd_source_id') {
+        return dc_nxdn_enrich_identity($row);
+    }
 
     $display = $raw;
     $dmrId = '';
@@ -690,21 +793,25 @@ function dc_native_audio_display(array $active, string $appDir = '/var/www/html/
         'tgifd' => 'tgif/config/tgifd.ini',
         'ipsc3d' => 'ipsc3/config/ipsc3d.ini',
         'm17d' => 'm17d/config/m17d.ini',
+        'p25d' => 'run/p25d-effective.ini',
+        'nxdnd' => 'run/nxdnd-effective.ini',
+        'ysfd' => 'run/ysfd-audio.ini',
+        'dstard' => 'run/dstard-audio.ini',
     ];
     if (!isset($paths[$name])) return null;
     $config = $appDir . '/' . $paths[$name];
-    $ini = is_readable($config) ? @parse_ini_file($config, true, INI_SCANNER_RAW) : false;
+    $ini = is_readable($config) && (!in_array($name,['p25d','nxdnd','ysfd','dstard'],true) || dc_p25d_trusted_file($config)) ? @parse_ini_file($config, true, INI_SCANNER_RAW) : false;
     $audio = is_array($ini) && is_array($ini['native_audio'] ?? null) ? $ini['native_audio'] : [];
     $enabled = strtolower(trim((string)($audio['enabled'] ?? '')));
     $native = in_array($enabled, ['1','yes','true','on'], true);
     // Older DMR backends can still run their legacy Analog Bridge audio path.
     // Missing native_audio on a readable old DMR configuration means legacy.
-    if ($name !== 'm17d' && is_array($ini) &&
+    if (!in_array($name, ['m17d','p25d','nxdnd','ysfd','dstard'], true) && is_array($ini) &&
         (!isset($ini['native_audio']) || in_array($enabled, ['0','no','false','off'], true))) {
         return ['mode' => 'legacy', 'path_label' => strtoupper($name) . ' + Analog Bridge'];
     }
     // M17 always owns its direct audio path; DMR must explicitly enable native.
-    $known = $native || ($name === 'm17d' && is_array($ini));
+    $known = $native || ($name === 'm17d' && is_array($ini)) || (in_array($name,['p25d','nxdnd','ysfd','dstard'],true) && is_array($ini) && isset($ini['native_audio']));
     $gain = static function($value): ?float {
         if (!is_numeric($value)) return null;
         $n = (float)$value;
@@ -720,23 +827,26 @@ function dc_native_audio_display(array $active, string $appDir = '/var/www/html/
         'backend' => strtoupper($name),
         'path_label' => strtoupper($name) . ($known ? ' + direct USRP' : ' (audio unknown)'),
         'source_file' => basename($config),
-        'log_source' => $appDir . '/logs/' . $name . '.log',
+        'log_source' => $appDir . '/logs/' . ($name==='dstard'?'dstard-events':$name) . '.log',
+        'agc_enabled' => $known && isset($audio['agc_enabled']) ? filter_var($audio['agc_enabled'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) : null,
         'usrp_rx_gain' => $known ? $gain($audio['rx_gain'] ?? null) : null,
         'usrp_tx_gain' => $known ? $gain($audio['tx_gain'] ?? null) : null,
         'usrp_rx_port' => $known ? $port($audio['usrp_listen_port'] ?? null) : null,
         'usrp_tx_port' => $known ? $port($audio['usrp_send_port'] ?? null) : null,
-        'vocoder_status' => $known ? ($name === 'm17d' ? 'Codec2' : 'Native AMBE') : '--',
+        'vocoder_status' => $known ? ($name === 'm17d' ? 'Codec2' : ($name === 'p25d' ? 'Native IMBE' : ($name === 'ysfd' ? (($active['last_voice_mode']??'')==='VW' ? 'Native IMBE' : (in_array($active['last_voice_mode']??'',['DN','VD1'],true) ? 'Native AMBE+2' : 'Native AMBE+2 / IMBE')) : ($name === 'nxdnd' ? 'Native AMBE+2' : 'Native AMBE')))) : '--',
     ];
 }
 
 // Render only recognized voice activity fields from the native log. Do not
 // expose arbitrary diagnostic messages, authentication data or full log lines.
 function dc_native_recent_events(string $file, string $backend): array {
-    $prefix = ['BMTD'=>'BM','TGIFD'=>'TGIF','IPSC3D'=>'IPSC3','M17D'=>'M17'][$backend] ?? '';
+    $prefix = ['BMTD'=>'BM','TGIFD'=>'TGIF','IPSC3D'=>'IPSC3','M17D'=>'M17','P25D'=>'P25','NXDND'=>'NXDN','YSFD'=>'YSF','DSTARD'=>'DSTAR'][$backend] ?? '';
     if ($prefix === '' || !is_readable($file)) return [];
     $events = [];
-    foreach (dc_linesf($file, 700) as $line) {
-        if (!preg_match('/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+.*?\b' . $prefix . ' (RX|TX) (BEGIN|END)\b(.*)$/i', $line, $m)) continue;
+    // IPSC3D native transmit events include an additional NATIVE token.
+    $eventPrefix = $backend === 'IPSC3D' ? 'IPSC3(?: NATIVE(?= TX))?' : $prefix;
+    foreach ((in_array($backend,['P25D','NXDND','YSFD','DSTARD'],true) ? dc_p25d_tail($file) : dc_linesf($file, 700)) as $line) {
+        if (!preg_match('/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+.*?\b' . $eventPrefix . ' (RX|TX) (BEGIN|END|ID|DEST)\b(.*)$/i', $line, $m)) continue;
         $event = $m[1] . ' ' . $prefix . ' ' . strtoupper($m[2]) . ' ' . strtoupper($m[3]);
         $rest = $m[4];
         foreach (['src','dst','slot','private','frames','duration','reflector','module'] as $key) {

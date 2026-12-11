@@ -22,77 +22,72 @@ require __DIR__ . '/runtime/adapters/M17dAdapter.php';
 require __DIR__ . '/runtime/adapters/Ipsc3dAdapter.php';
 require __DIR__ . '/runtime/adapters/GenericAdapter.php';
 require __DIR__ . '/runtime/adapters/P25Adapter.php';
+require __DIR__ . '/runtime/adapters/P25dAdapter.php';
+require __DIR__ . '/runtime/adapters/NxdndAdapter.php';
+require __DIR__ . '/runtime/adapters/YsfdAdapter.php';
+require __DIR__ . '/runtime/adapters/DstardAdapter.php';
 require __DIR__ . '/runtime/adapters/NxdnAdapter.php';
 require __DIR__ . '/runtime/resolver.php';
 
-$abFile = dc_abinfo_file();
-if (!$abFile) {
-    http_response_code(404);
-    echo json_encode(['error' => 'No ABInfo file found']);
-    exit;
-}
-
-$abinfo = json_decode((string)@file_get_contents($abFile), true);
-if (!is_array($abinfo)) {
-    http_response_code(500);
-    echo json_encode(['error' => 'Invalid ABInfo JSON']);
-    exit;
-}
+$nativeP25 = dc_adapter_p25d(dc_local_tz_name());
+$nativeNxdn = dc_adapter_nxdnd(dc_local_tz_name());
+$nativeYsf = dc_adapter_ysfd(dc_local_tz_name());
+$nativeDstar = dc_adapter_dstard(dc_local_tz_name());
+// ABInfo is optional: native backends remain observable without DVSwitch.
+$services = [
+    'analog_bridge' => dc_service_state('analog_bridge.service'),
+    'mmdvm_bridge' => dc_service_state('mmdvm_bridge.service'),
+];
+$legacyAvailable = $services['analog_bridge'] === 'active';
+$abFile = $legacyAvailable ? dc_abinfo_file() : null;
+$abinfo = $abFile ? json_decode((string)@file_get_contents($abFile), true) : [];
+if (!is_array($abinfo)) $abinfo = [];
+$legacyAvailable = $legacyAvailable && !empty($abinfo);
 
 $tzName = dc_local_tz_name();
 @date_default_timezone_set($tzName);
 
-$bridgeFile = dc_recent_bridge_file('/var/log/mmdvm/MMDVM_Bridge-');
-$bridgeLines = array_merge(
+$bridgeFile = $legacyAvailable ? dc_recent_bridge_file('/var/log/mmdvm/MMDVM_Bridge-') : '';
+$bridgeLines = $legacyAvailable ? array_merge(
     dc_linesf('/var/log/mmdvm/MMDVM_Bridge-' . gmdate('Y-m-d', time() - 86400) . '.log', 300),
     dc_linesf($bridgeFile, 900)
-);
-
-$analogLog = '/var/log/dvswitch/Analog_Bridge.log';
-if (!is_readable($analogLog)) {
-    $cand = glob('/var/log/dvswitch/Analog_Bridge*.log');
-    if ($cand) {
-        usort($cand, fn($a, $b) => filemtime($b) <=> filemtime($a));
-        $analogLog = $cand[0];
-    }
-}
-$analogLines = dc_linesf($analogLog, 700);
-
+) : [];
+$analogLog = $legacyAvailable ? '/var/log/dvswitch/Analog_Bridge.log' : '';
+$analogLines = $legacyAvailable ? dc_linesf($analogLog, 700) : [];
 $stfuLog = '/var/www/html/alltune2/logs/STFU.log';
-$stfuLines = dc_linesf($stfuLog, 900);
+$stfuLines = $legacyAvailable ? dc_linesf($stfuLog, 900) : [];
 $bmtdLog = '/var/www/html/alltune2/logs/bmtd.log';
 $tgifdLog = '/var/www/html/alltune2/logs/tgifd.log';
 
-$services = [
-    'analog_bridge'  => dc_service_state('analog_bridge.service'),
-    'mmdvm_bridge'   => dc_service_state('mmdvm_bridge.service'),
-];
-
 $cache = dc_load_state_cache();
 
-$liveMode = dc_detect_live_mode($analogLines);
+$liveMode = $legacyAvailable ? dc_detect_live_mode($analogLines) : '';
 if ($liveMode !== '') {
     $abinfo['tlv']['ambe_mode'] = $liveMode;
 }
 $abinfo['_runtime'] = [
     'latest_txtg' => dc_detect_latest_txtg($analogLines),
-    'private_audio_link' => dc_detect_alltune2_private_audio_link(),
+    'private_audio_link' => $legacyAvailable ? dc_detect_alltune2_private_audio_link() : [],
 ];
 
 $adapters = [];
-$adapters['ysf']         = dc_adapter_ysf($bridgeLines, $abinfo, $cache, $tzName);
-$adapters['dstar']       = dc_adapter_dstar($bridgeLines, $abinfo, $cache, $tzName);
-$adapters['bm_stfu']     = dc_adapter_bm_stfu($stfuLines, $abinfo, $cache, $tzName);
-$adapters['bm_stock']    = dc_adapter_bm_stock($analogLines, $abinfo, $services, $cache, $tzName);
+$adapters['ysf']         = $legacyAvailable ? dc_adapter_ysf($bridgeLines, $abinfo, $cache, $tzName) : dc_idle_adapter('Idle');
+$adapters['dstar']       = $legacyAvailable ? dc_adapter_dstar($bridgeLines, $abinfo, $cache, $tzName) : dc_idle_adapter('Idle');
+$adapters['bm_stfu']     = $legacyAvailable ? dc_adapter_bm_stfu($stfuLines, $abinfo, $cache, $tzName) : dc_idle_adapter('Idle');
+$adapters['bm_stock']    = $legacyAvailable ? dc_adapter_bm_stock($analogLines, $abinfo, $services, $cache, $tzName) : dc_idle_adapter('Idle');
 $adapters['bmtd']        = dc_adapter_bmtd($tzName);
 $adapters['tgifd']        = dc_adapter_tgifd($tzName);
 $adapters['m17d']         = dc_adapter_m17d($tzName);
 $adapters['ipsc3d']       = dc_adapter_ipsc3d($tzName);
-$adapters['p25']         = dc_adapter_p25($analogLines, $bridgeLines, $abinfo, $cache, $tzName);
-$adapters['nxdn']        = dc_adapter_nxdn($analogLines, $bridgeLines, $abinfo, $cache, $tzName);
-$adapters['generic']     = dc_adapter_generic($bridgeLines, $tzName, $abinfo);
+$adapters['p25d']        = $nativeP25;
+$adapters['nxdnd'] = $nativeNxdn;
+$adapters['ysfd'] = $nativeYsf;
+$adapters['dstard'] = $nativeDstar;
+$adapters['p25']         = $legacyAvailable ? dc_adapter_p25($analogLines, $bridgeLines, $abinfo, $cache, $tzName) : dc_idle_adapter('Idle');
+$adapters['nxdn']        = $legacyAvailable ? dc_adapter_nxdn($analogLines, $bridgeLines, $abinfo, $cache, $tzName) : dc_idle_adapter('Idle');
+$adapters['generic']     = $legacyAvailable ? dc_adapter_generic($bridgeLines, $tzName, $abinfo) : dc_idle_adapter('Idle');
 
-foreach (['ysf','dstar','bm_stfu','bm_stock','bmtd','tgifd','m17d','ipsc3d','p25','nxdn','generic'] as $name) {
+foreach (['ysf','dstar','bm_stfu','bm_stock','bmtd','tgifd','m17d','ipsc3d','p25d','nxdnd','ysfd','dstard','p25','nxdn','generic'] as $name) {
     if (!isset($adapters[$name]) || !is_array($adapters[$name])) {
         $adapters[$name] = dc_idle_adapter('Idle');
     }
@@ -158,6 +153,26 @@ dc_save_state_cache([
         'target_display'   => $adapters['ipsc3d']['target_display'] ?? '--',
         'last_heard'       => $adapters['ipsc3d']['last_heard'] ?? '--',
     ],
+    'p25d' => [
+        'connection_state' => $adapters['p25d']['connection_state'] ?? 'Idle',
+        'target_display' => $adapters['p25d']['target_display'] ?? '--',
+        'last_heard' => $adapters['p25d']['last_heard'] ?? '--',
+    ],
+    'nxdnd' => [
+        'connection_state' => $adapters['nxdnd']['connection_state'] ?? 'Idle',
+        'target_display' => $adapters['nxdnd']['target_display'] ?? '--',
+        'last_heard' => $adapters['nxdnd']['last_heard'] ?? '--',
+    ],
+    'ysfd' => [
+        'connection_state' => $adapters['ysfd']['connection_state'] ?? 'Idle',
+        'target_display' => $adapters['ysfd']['target_display'] ?? '--',
+        'last_heard' => $adapters['ysfd']['last_heard'] ?? '--',
+    ],
+    'dstard' => [
+        'connection_state' => $adapters['dstard']['connection_state'] ?? 'Idle',
+        'target_display' => $adapters['dstard']['target_display'] ?? '--',
+        'last_heard' => $adapters['dstard']['last_heard'] ?? '--',
+    ],
     'p25' => [
         'connection_state' => $adapters['p25']['connection_state'] ?? 'Idle',
         'target_display'   => $adapters['p25']['target_display'] ?? '--',
@@ -189,6 +204,10 @@ $historyRows = array_merge(
     is_array($adapters['tgifd']['rows'] ?? null) ? $adapters['tgifd']['rows'] : [],
     is_array($adapters['m17d']['rows'] ?? null) ? $adapters['m17d']['rows'] : [],
     is_array($adapters['ipsc3d']['rows'] ?? null) ? $adapters['ipsc3d']['rows'] : [],
+    is_array($adapters['p25d']['rows'] ?? null) ? $adapters['p25d']['rows'] : [],
+    is_array($adapters['nxdnd']['rows'] ?? null) ? $adapters['nxdnd']['rows'] : [],
+    is_array($adapters['ysfd']['rows'] ?? null) ? $adapters['ysfd']['rows'] : [],
+    is_array($adapters['dstard']['rows'] ?? null) ? $adapters['dstard']['rows'] : [],
     is_array($adapters['p25']['rows'] ?? null) ? $adapters['p25']['rows'] : [],
     is_array($adapters['nxdn']['rows'] ?? null) ? $adapters['nxdn']['rows'] : [],
     $genericRowsForHistory
@@ -218,8 +237,10 @@ $usrp = $abinfo['usrp'] ?? [];
 $tlv  = $abinfo['tlv'] ?? [];
 
 $activeAdapter = (string)($active['adapter'] ?? 'idle');
-$nativeDisplay = dc_native_audio_display($active);
+$nativeDisplay = dc_native_audio_display($active, $active['observer_root'] ?? '/var/www/html/alltune2');
 $directDisplay = $nativeDisplay !== null && $nativeDisplay['mode'] !== 'legacy';
+$nativeIdle = !$legacyAvailable && !$directDisplay;
+if ($nativeIdle) $vocoderStatus = '--';
 if ($nativeDisplay !== null) {
     $active['path_label'] = $nativeDisplay['path_label'];
 }
@@ -233,8 +254,7 @@ $gatewayActivityRows = array_values(array_filter($allHistoryRows, function($r) {
     return strtoupper((string)($r['src'] ?? '')) === 'NET';
 }));
 $localActivityRows = array_values(array_filter($allHistoryRows, function($r) {
-    $src = strtoupper((string)($r['src'] ?? ''));
-    return $src === 'LNET' || $src === 'RF';
+    return dc_history_row_is_local($r);
 }));
 
 if (!function_exists('dc_runtime_keep_dmr_row_for_display')) {
@@ -286,7 +306,7 @@ if (!function_exists('dc_runtime_dedupe_tgif_rows')) {
 
         foreach ($rows as $r) {
             $mode = (string)($r['mode'] ?? '');
-            if ($mode !== 'DMR/TGIF') {
+            if ($mode !== 'DMR/TGIF' || str_starts_with((string)($r['identity_confidence'] ?? ''), 'tgifd_')) {
                 $out[] = $r;
                 continue;
             }
@@ -319,78 +339,15 @@ if (!function_exists('dc_runtime_dedupe_tgif_rows')) {
 
 $gatewayActivityRows = dc_runtime_dedupe_tgif_rows($gatewayActivityRows, (string)($active['target_display'] ?? ''));
 
-if (!function_exists('dc_runtime_row_identity_key')) {
-    function dc_runtime_row_identity_key(array $r): string {
-        return implode('|', [
-            (string)($r['utc'] ?? $r['time'] ?? ''),
-            (string)($r['mode'] ?? ''),
-            (string)($r['callsign'] ?? ''),
-            (string)($r['target'] ?? ''),
-            (string)($r['src'] ?? ''),
-            (string)($r['dur'] ?? ''),
-        ]);
-    }
-}
-
-if (!function_exists('dc_runtime_balanced_gateway_rows')) {
-    function dc_runtime_balanced_gateway_rows(array $rows, int $limit = 16, int $perDigitalNetwork = 4): array {
-        if ($limit <= 0) return [];
-
-        $bmRows = [];
-        $tgifRows = [];
-
-        foreach ($rows as $r) {
-            $mode = strtoupper((string)($r['mode'] ?? ''));
-            if ($mode === 'DMR/BM') {
-                $bmRows[] = $r;
-            } elseif ($mode === 'DMR/TGIF') {
-                $tgifRows[] = $r;
-            }
-        }
-
-        // If both BMTD and TGIFD have history, reserve a few rows for each so
-        // one active network cannot push the other completely out of the table.
-        if (empty($bmRows) || empty($tgifRows)) {
-            return array_slice($rows, 0, $limit);
-        }
-
-        $out = [];
-        $seen = [];
-
-        $add = function(array $r) use (&$out, &$seen, $limit): void {
-            if (count($out) >= $limit) return;
-            $key = dc_runtime_row_identity_key($r);
-            if (isset($seen[$key])) return;
-            $seen[$key] = true;
-            $out[] = $r;
-        };
-
-        foreach (array_slice($bmRows, 0, $perDigitalNetwork) as $r) {
-            $add($r);
-        }
-
-        foreach (array_slice($tgifRows, 0, $perDigitalNetwork) as $r) {
-            $add($r);
-        }
-
-        foreach ($rows as $r) {
-            $add($r);
-        }
-
-        usort($out, function($a, $b) {
-            return strcmp((string)($b['utc'] ?? $b['time'] ?? ''), (string)($a['utc'] ?? $a['time'] ?? ''));
-        });
-
-        return array_slice($out, 0, $limit);
-    }
-}
-
-$gatewayActivityRows = dc_runtime_balanced_gateway_rows($gatewayActivityRows, 16, 4);
+// Display the most recent unique events in each table, without reserving
+// slots for particular networks ahead of newer events.
 
 echo json_encode([
-    'source_file' => $directDisplay ? $nativeDisplay['source_file'] : basename($abFile),
-    'audio_path_kind' => $directDisplay ? $nativeDisplay['mode'] : 'legacy',
-    'audio_backend' => $directDisplay ? $nativeDisplay['backend'] : 'Analog Bridge',
+    'source_file' => $directDisplay ? $nativeDisplay['source_file'] : basename($abFile ?? ''),
+    'audio_path_kind' => $directDisplay ? $nativeDisplay['mode'] : ($nativeIdle ? 'idle' : 'legacy'),
+    'legacy_available' => $legacyAvailable,
+    'agc_enabled' => $directDisplay ? $nativeDisplay['agc_enabled'] : null,
+    'audio_backend' => $directDisplay ? $nativeDisplay['backend'] : ($nativeIdle ? '--' : 'Analog Bridge'),
     'log_source' => $directDisplay ? $nativeDisplay['log_source'] : ($activeAdapter === 'bm_stfu'
         ? $stfuLog
         : ($activeAdapter === 'bmtd'
@@ -399,11 +356,11 @@ echo json_encode([
                 ? $tgifdLog
                 : (($activeAdapter === 'bm_stock' || $activeAdapter === 'p25' || $activeAdapter === 'nxdn') ? $analogLog : $bridgeFile)))),
     'ab_version' => $directDisplay ? '--' : ($ab['version'] ?? '--'),
-    'call' => dc_display_station_call((string)($dig['call'] ?? ''), (string)($dig['gw'] ?? '')),
-    'gw' => $dig['gw'] ?? '--',
-    'rpt' => $dig['rpt'] ?? '--',
-    'ts' => $dig['ts'] ?? '--',
-    'cc' => $dig['cc'] ?? '--',
+    'call' => $directDisplay || $nativeIdle ? '--' : dc_display_station_call((string)($dig['call'] ?? ''), (string)($dig['gw'] ?? '')),
+    'gw' => $directDisplay || $nativeIdle ? '--' : ($dig['gw'] ?? '--'),
+    'rpt' => $directDisplay || $nativeIdle ? '--' : ($dig['rpt'] ?? '--'),
+    'ts' => $directDisplay || $nativeIdle ? '--' : ($dig['ts'] ?? '--'),
+    'cc' => $directDisplay || $nativeIdle ? '--' : ($dig['cc'] ?? '--'),
     'last_tune' => $active['left_value'] ?? '--',
     'left_status_label' => $active['left_label'] ?? 'Last Heard',
     'mute' => $directDisplay ? ($nativeDisplay['mode'] === 'native' ? 'N/A' : '--') : ($abinfo['mute'] ?? '--'),
@@ -411,8 +368,8 @@ echo json_encode([
     'dv3000_port' => $directDisplay ? '--' : ($dv['port'] ?? '--'),
     'usrp_rx_port' => $directDisplay ? $nativeDisplay['usrp_rx_port'] : ($usrp['rx_port'] ?? '--'),
     'usrp_tx_port' => $directDisplay ? $nativeDisplay['usrp_tx_port'] : ($usrp['tx_port'] ?? '--'),
-    'usrp_rx_gain' => $directDisplay ? $nativeDisplay['usrp_rx_gain'] : ($usrp['to_pcm']['gain'] ?? '0'),
-    'usrp_tx_gain' => $directDisplay ? $nativeDisplay['usrp_tx_gain'] : ($usrp['to_ambe']['gain'] ?? '0'),
+    'usrp_rx_gain' => $directDisplay ? $nativeDisplay['usrp_rx_gain'] : ($usrp['to_pcm']['gain'] ?? null),
+    'usrp_tx_gain' => $directDisplay ? $nativeDisplay['usrp_tx_gain'] : ($usrp['to_ambe']['gain'] ?? null),
     'provider' => $active['provider'] ?? 'Idle',
     'network' => $active['network'] ?? 'Idle',
     'path_label' => $active['path_label'] ?? 'Idle',
@@ -428,7 +385,7 @@ echo json_encode([
     'vocoder_status' => $vocoderStatus,
     'display_timezone' => $tzName,
     'service_control_verified' => false,
-    'can_restart_services' => (bool)($dcAuthStatus['can_restart_services'] ?? false),
+    'can_restart_services' => $legacyAvailable && !$directDisplay && (bool)($dcAuthStatus['can_restart_services'] ?? false),
     'auth' => $dcAuthStatus,
     'adapter_name' => $activeAdapter,
     'debug_private_audio_link' => $abinfo['_runtime']['private_audio_link'] ?? [],

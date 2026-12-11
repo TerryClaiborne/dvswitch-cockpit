@@ -15,14 +15,13 @@ function dc_bmtd_read_state(string $path): array {
 }
 
 function dc_bmtd_pid_alive(string $pid, string $expectedNeedle): bool {
-    $pid = preg_replace('/\D+/', '', $pid) ?? '';
-    if ($pid === '') return false;
+    if (!preg_match('/^[1-9][0-9]{0,9}$/D', $pid)) return false;
 
     $cmdline = "/proc/$pid/cmdline";
     if (!is_readable($cmdline)) return false;
 
-    $cmd = str_replace("\0", ' ', (string)@file_get_contents($cmdline));
-    return str_contains($cmd, $expectedNeedle);
+    $cmd = explode("\0", (string)@file_get_contents($cmdline));
+    return in_array($cmd[0] ?? '', [$expectedNeedle, $expectedNeedle . 'amd'], true);
 }
 
 function dc_bmtd_log_stamp(string $line, string $tzName): array {
@@ -46,10 +45,7 @@ function dc_bmtd_log_stamp(string $line, string $tzName): array {
 function dc_bmtd_rows_from_log(string $logPath, string $target, string $tzName): array {
     if (!is_readable($logPath)) return [];
 
-    $lines = file($logPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-    if (!is_array($lines)) return [];
-
-    $lines = array_slice($lines, -900);
+    $lines = dc_linesf($logPath, 900);
     $rows = [];
     $seen = [];
     $openNetRow = null;
@@ -66,7 +62,7 @@ function dc_bmtd_rows_from_log(string $logPath, string $target, string $tzName):
             $dst = trim($m[2]);
             $isPrivate = trim($m[3]) === '1';
 
-            $displayTarget = $target !== '' ? $target : $dst;
+            $displayTarget = $dst;
             if ($displayTarget === '' || $displayTarget === '0') continue;
 
             $key = 'net-' . $epoch . '-' . $srcId . '-' . $displayTarget . '-' . ($isPrivate ? 'p' : 'g');
@@ -84,6 +80,7 @@ function dc_bmtd_rows_from_log(string $logPath, string $target, string $tzName):
             );
 
             $row['identity_confidence'] = 'bmtd_rx_src';
+            $row['dmr_private'] = $isPrivate;
             $rows[] = $row;
             $openNetRow = count($rows) - 1;
             continue;
@@ -105,7 +102,7 @@ function dc_bmtd_rows_from_log(string $logPath, string $target, string $tzName):
             $dst = trim($m[1]);
             $srcId = trim($m[2]);
 
-            $displayTarget = $target !== '' ? $target : $dst;
+            $displayTarget = $dst;
             if ($displayTarget === '' || $displayTarget === '0') continue;
 
             $key = 'lnet-' . $epoch . '-' . $srcId . '-' . $displayTarget;
@@ -166,7 +163,8 @@ function dc_adapter_bmtd(string $tzName): array {
 
     $activeFlag = strtolower((string)($state['active'] ?? 'false')) === 'true';
     $pidAlive = dc_bmtd_pid_alive($pid, $binNeedle);
-    $target = preg_replace('/\D+/', '', (string)($state['target'] ?? '')) ?? '';
+    $rawTarget = (string)($state['target'] ?? '');
+    $target = preg_match('/^[0-9]{1,8}#?$/D', $rawTarget) ? rtrim($rawTarget, '#') : '';
 
     // Keep BMTD activity rows available even when BMTD is idle.
     // Connection state may go idle, but history should not disappear when switching networks.
@@ -175,8 +173,8 @@ function dc_adapter_bmtd(string $tzName): array {
     $lastHeard = '--';
     $lastSignal = 0;
 
-    if (!empty($rows)) {
-        $first = $rows[0];
+    if ($heard = array_values(array_filter($rows, fn($r) => ($r['src'] ?? '') === 'Net'))) {
+        $first = $heard[0];
         $lastHeard = (string)($first['callsign_display'] ?? $first['callsign'] ?? '--');
         try {
             $lastSignal = (new DateTime((string)($first['utc'] ?? ''), new DateTimeZone('UTC')))->getTimestamp();

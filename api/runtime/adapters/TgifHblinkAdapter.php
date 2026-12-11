@@ -149,12 +149,8 @@ function dc_tgif_activity_feed_rows(string $path, string $target, string $tzName
         return [];
     }
 
-    $lines = @file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-    if (!is_array($lines) || count($lines) === 0) {
-        return [];
-    }
-
-    $lines = array_slice($lines, -240);
+    $lines = dc_linesf($path, 240);
+    if (!$lines) return [];
     $starts = [];
     $ends = [];
 

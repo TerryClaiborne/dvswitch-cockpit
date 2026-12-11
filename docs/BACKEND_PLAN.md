@@ -1,5 +1,7 @@
 # Backend Plan
 
+> Historical planning notes from the original DVSwitch Cockpit project. These describe the initial design, not the current release. See [README.md](../README.md) and [INSTALL.md](INSTALL.md) for current capabilities and installation instructions.
+
 ## Main jobs
 - read live JSON status files from `/tmp/ABInfo_*.json`
 - read recent DVSwitch logs from `/var/log/dvswitch/`

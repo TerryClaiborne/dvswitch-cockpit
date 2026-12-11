@@ -1,5 +1,9 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../api/runtime/adapters/P25dAdapter.php';
+require_once __DIR__ . '/../api/runtime/adapters/NxdndAdapter.php';
+require_once __DIR__ . '/../api/runtime/adapters/YsfdAdapter.php';
+require_once __DIR__ . '/../api/runtime/adapters/DstardAdapter.php';
 
 function dvc_apply_system_timezone(): void
 {
@@ -114,7 +118,7 @@ function dvc_default_iface(): string
 function dvc_service_state(array $services): string
 {
     foreach ($services as $service) {
-        $state = trim(dvc_exec('/bin/systemctl is-active ' . escapeshellarg($service) . ' 2>/dev/null'));
+        $state = trim(dvc_exec('/usr/bin/timeout -k 1 2 /bin/systemctl is-active ' . escapeshellarg($service) . ' 2>/dev/null'));
         if ($state === 'active') return 'ON';
     }
     return 'OFF';
@@ -330,6 +334,10 @@ function dvc_collect(): array
         'bmtd' => $bmtd,
         'm17d' => $m17d,
         'ipsc3d' => $ipsc3d,
+        'p25d' => dc_p25d_active_observation() ? 'ON' : 'OFF',
+        'nxdnd' => dc_nxdnd_active_observation() ? 'ON' : 'OFF',
+        'ysfd' => dc_ysfd_active_observation() ? 'ON' : 'OFF',
+        'dstard' => dc_dstard_active_observation() ? 'ON' : 'OFF',
     ];
 }
 
@@ -352,7 +360,7 @@ function dvc_chip(array $initial, string $label, string $key, bool $hot = false)
 <div id="<?= $id ?>" class="dvc-ribbon" data-endpoint="index.php?dvc_ribbon_ajax=1">
 <style>
 #<?= $id ?>.dvc-ribbon{display:block;width:100%;max-width:1220px;margin:2px auto 6px;padding:4px 6px;border:1px solid rgba(140,112,210,.22);border-radius:10px;background:linear-gradient(180deg,rgba(20,11,33,.94),rgba(14,8,23,.96));box-shadow:inset 0 0 0 1px rgba(255,255,255,.02);font-family:Arial,Helvetica,sans-serif}
-#<?= $id ?> .dvc-ribbon-row{display:flex;width:100%;gap:3px;align-items:center;justify-content:center;flex-wrap:nowrap;white-space:nowrap;overflow-x:visible;margin:0 auto}
+#<?= $id ?> .dvc-ribbon-row{display:flex;width:100%;gap:3px;align-items:center;justify-content:center;flex-wrap:wrap;white-space:normal;overflow-x:visible;margin:0 auto}
 #<?= $id ?> .dvc-ribbon-pill{display:inline-flex;align-items:center;gap:4px;min-height:20px;padding:0 6px;border:1px solid rgba(110,84,173,.24);border-radius:7px;background:linear-gradient(180deg,rgba(35,18,58,.92),rgba(23,12,36,.96));color:#f0e9ff;font-size:9px;flex:0 0 auto}
 #<?= $id ?> .dvc-l{color:#c9a9ff;font-weight:700} #<?= $id ?> .dvc-v{color:#f7f4ff;font-weight:600} #<?= $id ?> .dvc-hot{color:#77ef7d}
 @media (max-width:1040px){ #<?= $id ?>.dvc-ribbon{width:100%;max-width:100%;margin:4px 0} #<?= $id ?> .dvc-ribbon-row{display:flex;width:100%;justify-content:center;flex-wrap:wrap;white-space:normal} }
@@ -368,11 +376,15 @@ function dvc_chip(array $initial, string $label, string $key, bool $hot = false)
 <?= dvc_chip($initial, 'Up', 'tx', true) ?>
 <?= dvc_chip($initial, 'Temp', 'temp') ?>
 <?= dvc_chip($initial, 'Uptime', 'uptime') ?>
-<?= dvc_chip($initial, 'AB', 'ab', true) ?>
-<?= dvc_chip($initial, 'MB', 'mb', true) ?>
+</div>
+<div class="dvc-ribbon-row" style="margin-top:4px">
 <?= dvc_chip($initial, 'TGIFD', 'hblink', true) ?>
 <?= dvc_chip($initial, 'BMTD', 'bmtd', true) ?>
 <?= dvc_chip($initial, 'M17D', 'm17d', true) ?>
 <?= dvc_chip($initial, 'IPSC3D', 'ipsc3d', true) ?>
+<?= dvc_chip($initial, 'P25D', 'p25d', true) ?>
+<?= dvc_chip($initial, 'NXDND', 'nxdnd', true) ?>
+<?= dvc_chip($initial, 'YSFD', 'ysfd', true) ?>
+<?= dvc_chip($initial, 'DSTARD', 'dstard', true) ?>
 </div>
 </div>

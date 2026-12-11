@@ -1,7 +1,7 @@
 
 :root { --panel-top: rgba(56,25,86,.96); --panel-bot: rgba(23,14,36,.98); --border: rgba(255,38,95,.42); --border-soft: rgba(154,123,233,.18); --purple:#d4c5ff; --green:#72ff72; --green2:#49d56a; --muted:#b5a6d8; }
 *{box-sizing:border-box} html,body{margin:0;padding:0}
-body{min-height:100vh;font-family:Arial,Helvetica,sans-serif;color:var(--purple);background:radial-gradient(circle at top,#22103e 0%,#0d0b1f 45%,#060611 100%);overflow-x:hidden}
+body{display:flow-root;min-height:100vh;font-family:Arial,Helvetica,sans-serif;color:var(--purple);background:radial-gradient(circle at top,#22103e 0%,#0d0b1f 45%,#060611 100%);overflow-x:hidden}
 
 /* slightly larger overall shell */
 .top-header{max-width:1220px;margin:4px auto 4px;background:rgba(34,20,56,.96);border:1px solid rgba(255,255,255,.06);border-radius:10px;box-shadow:0 1px 0 rgba(255,0,80,.12);overflow:hidden}
@@ -161,10 +161,6 @@ body{min-height:100vh;font-family:Arial,Helvetica,sans-serif;color:var(--purple)
 
 .footer-bar{width:fit-content;max-width:calc(100% - 500px);margin:0 auto 2px;display:flex;justify-content:center;flex-wrap:wrap;gap:5px;font-size:9px;padding:3px 5px;color:#e8dfff;border:1px solid rgba(140,112,210,.20);border-radius:10px;background:linear-gradient(180deg,rgba(20,11,33,.94),rgba(14,8,23,.96))}
 .footer-bar strong{color:var(--green)}.footer-badge{background:rgba(108,24,58,.92);border:1px solid rgba(255,255,255,.08);padding:2px 5px;border-radius:5px}
-.dvc-ribbon{width:fit-content !important;max-width:calc(100% - 500px) !important;margin:2px auto 4px !important;padding:3px 5px !important}
-.dvc-ribbon .dvc-ribbon-row{display:inline-flex !important;width:fit-content !important;max-width:100% !important;margin:0 auto !important;justify-content:center !important;flex-wrap:wrap !important;white-space:normal !important;overflow:visible !important;gap:4px !important}
-.dvc-ribbon .dvc-ribbon-pill{min-height:20px !important;font-size:9px !important;padding:0 6px !important}
-
 @media (max-width:1040px){
   .dashboard-grid{grid-template-columns:1fr}
   .center-column{grid-template-rows:auto auto}
@@ -172,8 +168,6 @@ body{min-height:100vh;font-family:Arial,Helvetica,sans-serif;color:var(--purple)
   .recent-log{min-height:145px;max-height:145px}
   .logs-panel .table-wrap{max-height:128px;min-height:128px}
   .footer-bar{width:100%;max-width:100%}
-  .dvc-ribbon{width:100% !important;max-width:100% !important}
-  .dvc-ribbon .dvc-ribbon-row{display:flex !important;width:100% !important}
 }
 
 /* UI polish: restart buttons should look like normal dashboard controls, not red alert buttons. */
@@ -188,10 +182,12 @@ body{min-height:100vh;font-family:Arial,Helvetica,sans-serif;color:var(--purple)
   background:linear-gradient(180deg,rgba(69,41,106,.96),rgba(43,25,68,.98));
 }
 
-/* Let the top system ribbon use the same width as the dashboard so it can hold more chips. */
+/* Two logical ribbon rows; allow wrapping within either row on smaller screens. */
 .dvc-ribbon{width:100% !important;max-width:1220px !important;margin:2px auto 6px !important;padding:4px 6px !important}
-.dvc-ribbon .dvc-ribbon-row{display:flex !important;width:100% !important;max-width:100% !important;margin:0 auto !important;justify-content:center !important;flex-wrap:nowrap !important;white-space:nowrap !important;overflow:visible !important;gap:3px !important}
-.dvc-ribbon .dvc-ribbon-pill{min-height:20px !important;font-size:9px !important;padding:0 6px !important}
+.dvc-ribbon .dvc-ribbon-row{display:flex !important;width:100% !important;max-width:100% !important;margin:0 auto !important;justify-content:center !important;flex-wrap:wrap !important;white-space:normal !important;overflow:visible !important;gap:3px !important}
+.dvc-ribbon .dvc-ribbon-row + .dvc-ribbon-row{margin-top:3px !important}
+.dvc-ribbon .dvc-ribbon-pill{min-height:20px !important;font-size:9px !important;padding:0 6px !important;max-width:100%;overflow-wrap:anywhere}
+.dvc-ribbon .dvc-v{min-width:0;overflow-wrap:anywhere}
 
 /* AB detail strip belongs inside the Gateway Activity card, not in the left card or page footer. */
 .gateway-footer-bar{
@@ -364,7 +360,60 @@ body{min-height:100vh;font-family:Arial,Helvetica,sans-serif;color:var(--purple)
 }
 
 
-/* 2026-11-25 final desktop fit: enlarge Cockpit ~10% from the current accepted view. */
-@media (min-width:1500px) and (min-height:900px){
-  body{zoom:1.10}
+/* Keep desktop sizing independent of monitor resolution and browser chrome.
+   Activity tables scroll internally; no page content is hidden to force fit. */
+.dashboard-grid-single{align-items:stretch;min-width:0}
+.center-column-single{display:flex;flex-direction:column;gap:14px;min-width:0}
+.center-column-single .center-top-panel{display:flex;flex-direction:column;min-width:0}
+.gateway-panel{height:330px}
+.local-panel{height:205px}
+.center-column-single .table-wrap{flex:1 1 auto;min-height:0;max-height:none}
+.dashboard-grid-single > *{min-width:0}
+.service-pill{gap:6px}
+.service-pill > span{min-width:0;overflow-wrap:anywhere}
+.recent-summary,.recent-log{overflow-wrap:anywhere}
+.hero-values{min-width:0;overflow-wrap:anywhere}
+.gateway-footer-bar > span{overflow-wrap:anywhere;min-width:0;max-width:100%}
+@media (min-width:1500px) and (min-height:980px){
+  body:not(.cockpit-login-page){zoom:1.10;min-height:calc(100vh / 1.10)}
+}
+@media (min-width:1041px) and (max-height:879px){
+  .center-column-single{gap:8px}
+  .gateway-panel{height:290px}
+  .local-panel{height:175px}
+  .hero-panel{margin-bottom:6px}
+  .hero-labels div,.hero-values div,.hero-meters .meter-row{min-height:24px}
+  .network-status-grid{gap:4px}
+  .recent-log{min-height:110px;max-height:110px}
+}
+@media (max-width:1040px){
+  .dashboard-grid-single{grid-template-columns:minmax(0,1fr)}
+  .hero-grid{grid-template-columns:104px minmax(0,1fr) 164px}
+}
+@media (max-width:600px){
+  .hero-grid{grid-template-columns:85px minmax(0,1fr)}
+  .hero-meters{grid-column:1/-1}
+  .hero-meters .meter-row{min-height:24px}
+  .hero-card{width:100%}
+  .gateway-footer-bar{width:100%;max-width:100%}
+}
+
+/* Use more of the desktop viewport without making the ribbon or text larger.
+   Keep a bottom margin and allow natural scrolling on constrained screens. */
+@media (min-width:1041px){
+  .dashboard-grid-single{
+    --activity-extra:clamp(0px,calc(100vh - 865px),100px);
+  }
+  .dashboard-grid-single .gateway-panel{height:calc(330px + var(--activity-extra) * .60)}
+  .dashboard-grid-single .local-panel{height:calc(205px + var(--activity-extra) * .40)}
+  .dashboard-grid-single .right-panel{display:flex;flex-direction:column;min-width:0}
+  .dashboard-grid-single .recent-log{flex:1 1 0;max-height:none;min-height:110px}
+}
+@media (min-width:1041px) and (max-height:879px){
+  .dashboard-grid-single{--activity-extra:clamp(0px,calc(100vh - 775px),85px)}
+  .dashboard-grid-single .gateway-panel{height:calc(290px + var(--activity-extra) * .60)}
+  .dashboard-grid-single .local-panel{height:calc(175px + var(--activity-extra) * .40)}
+}
+@media (min-width:1500px) and (min-height:980px){
+  .dashboard-grid-single{--activity-extra:clamp(0px,calc((100vh - 955px) / 1.1),105px)}
 }
