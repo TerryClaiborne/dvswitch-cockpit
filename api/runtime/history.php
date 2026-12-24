@@ -123,6 +123,10 @@ function dc_history_exact_key(array $row): string {
     ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
 }
 
+function dc_history_m17_named_target(string $target): bool {
+    return preg_match('/^(?:(?:M17-[A-Z0-9-]+|URF[A-Z0-9]{3}|VEX[A-Z0-9]{2,5}) [A-Z]|M17-M17#)$/D', $target) === 1;
+}
+
 function dc_merge_history(array $existing, array $current): array {
     $map = [];
     $authoritative = [];
@@ -135,6 +139,11 @@ function dc_merge_history(array $existing, array $current): array {
     }
     foreach ($existing as $row) {
         $row = dc_history_normalize_direction($row);
+        // A cached D-Star live indication is not evidence that the radio is
+        // still receiving. Only the current native observation can supply RX.
+        if (($row['mode'] ?? '') === 'D-Star' && ($row['dur'] ?? '') === 'RX') {
+            $row['dur'] = '--';
+        }
         $key = dc_history_exact_key($row);
         $native = dc_history_native_reconcile_key($row);
         if ($native !== null && isset($authoritative[$native]) && count($authoritative[$native]) === 1) {
@@ -150,8 +159,8 @@ function dc_merge_history(array $existing, array $current): array {
                 // endpoint when the state file no longer supplies a name.
                 if (($new['mode'] ?? '') === 'M17' && !empty($new['m17_endpoint'])
                     && ($row['m17_endpoint'] ?? '') === $new['m17_endpoint']
-                    && str_starts_with((string)($row['target'] ?? ''), 'M17-')
-                    && !str_starts_with((string)($new['target'] ?? ''), 'M17-')) {
+                    && dc_history_m17_named_target((string)($row['target'] ?? ''))
+                    && !dc_history_m17_named_target((string)($new['target'] ?? ''))) {
                     $map[$candidate]['target'] = $row['target'];
                 }
                 $key = $candidate;

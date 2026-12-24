@@ -6,7 +6,7 @@
 - ✅ Supports AllTune2 native digital backends without requiring DVSwitch
 - ✅ Retains legacy DVSwitch monitoring when available
 
-AllTune2 Cockpit (formerly DVSwitch Cockpit) lets you see what is happening on your ASL3 node and digital networks. It works with AllTune2 and with existing DVSwitch installations.
+AllTune2 Cockpit (formerly DVSwitch Cockpit) lets you see what is happening on your ASL3 node and digital networks. AllTune2 uses eight independent native digital backends and does not require DVSwitch, Analog_Bridge or MMDVM_Bridge. Cockpit monitors these native backends directly. Optional legacy DVSwitch monitoring remains available for stations that still use DVSwitch.
 
 It gives you one clean place to see:
 
@@ -70,13 +70,13 @@ AllTune2 Cockpit displays activity from all eight of AllTune2's native digital b
 | BrandMeister | BMTD |
 | TGIF | TGIFD |
 | IPSC3 | IPSC3D |
-| M17 | M17D |
+| M17 (M17, URF and VEX reflectors) | M17D |
 | P25 | P25D |
 | NXDN | NXDND |
 | YSF/FCS | YSFD |
 | D-Star | DSTARD |
 
-See the active network, target, recent transmissions, audio settings and system information at a glance. DVSwitch is not required when using AllTune2's native backends.
+See the active network, target, recent transmissions, audio settings and system information at a glance. DVSwitch is not required when using AllTune2's native backends. Cockpit recognizes M17, URF and VEX receive/transmit activity and retains verified reflector names when available. Native D-Star Gateway Activity shows RX during reception and the measured duration when the transmission ends.
 
 If you still use DVSwitch, Cockpit can continue to display its activity and audio information. The bridge restart buttons are only available when applicable.
 

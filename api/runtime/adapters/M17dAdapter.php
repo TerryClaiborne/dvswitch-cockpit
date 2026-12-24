@@ -63,7 +63,7 @@ function dc_m17d_rows_from_log(string $logPath, string $target, string $tzName, 
             $openRx = $openTx = null;
         }
 
-        if (preg_match('/M17 RX BEGIN\s+src=(.*?)\s+dst=(\S+)\s+reflector=(\S+)\s+module=([A-Z])/i', $line, $m)) {
+        if (preg_match('/M17 RX BEGIN\s+src=(.*?)\s+dst=(.*?)\s+reflector=(\S+)\s+module=([A-Z])/i', $line, $m)) {
             $srcRaw = trim($m[1]);
             $src = dc_m17d_display_callsign($srcRaw);
             // Current target is valid only for the same logged endpoint/module.
@@ -85,13 +85,19 @@ function dc_m17d_rows_from_log(string $logPath, string $target, string $tzName, 
             }
             continue;
         }
-        if (preg_match('/M17 TX BEGIN\s+src=(.*?)\s+dst=(\S+)\s+reflector=(\S+)\s+module=([A-Z])/i', $line, $m)) {
+        if (preg_match('/M17 TX BEGIN\s+src=(.*?)\s+dst=(.*?)\s+reflector=(\S+)\s+module=([A-Z])/i', $line, $m)) {
             $srcRaw = trim($m[1]);
             $src = dc_m17d_display_callsign($srcRaw);
             // Current target is valid only for the same logged endpoint/module.
             $displayTarget = ($target !== '' && strcasecmp($host, $m[3]) === 0 && strcasecmp($module, $m[4]) === 0)
                 ? $target : ($m[3] . ' ' . $m[4]);
-            if ($m[2] === '#PARROT') {
+            // The URFD transmit destination is the padded reflector/module identity.
+            // Unlike a received destination, this comes from the local selected target.
+            if (preg_match('/^(URF[A-Z0-9]{3}) +([A-Z])$/D', trim($m[2]), $urf)
+                && strcasecmp($urf[2], $m[4]) === 0) {
+                $displayTarget = $urf[1] . ' ' . $urf[2];
+            }
+            if (trim($m[2]) === '#PARROT') {
                 $displayTarget = 'M17-M17#';
                 $parrotEndpoint = strtolower($m[3]) . ' ' . strtoupper($m[4]);
             }

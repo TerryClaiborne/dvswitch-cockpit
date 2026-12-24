@@ -22,9 +22,10 @@ function dc_dstard_observation(string $root, string $proc='/proc'): array {
     $stat=(string)@file_get_contents($proc.'/'.$pid.'/stat');$end=strrpos($stat,')');if($end===false)return [];
     $fields=preg_split('/\s+/',trim(substr($stat,$end+1)));
     if(($fields[19]??'')!==$ticks||in_array($fields[0]??'',['Z','X','x'],true))return [];
-    return compact('pid','target','wire','mode','root');
+    $sessionSince = (int)@filemtime($path);
+    return compact('pid','target','wire','mode','root','sessionSince');
 }
-function dc_dstard_rows(array $lines,string $tz,string $target): array {
+function dc_dstard_rows(array $lines,string $tz,string $target,int $sessionSince=0): array {
     $rows=[];$open=[];
     foreach($lines as $line){
         if(!preg_match('/^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) DSTAR (RX|TX) (BEGIN|END) (.*)$/D',$line,$m))continue;
@@ -35,12 +36,21 @@ function dc_dstard_rows(array $lines,string $tz,string $target): array {
             $row=compact('utc','time','mode','callsign','target','src','dur','loss','ber');$rows[]=dc_enrich_row_identity($row);$open[$dir]=count($rows)-1;
         }elseif($event==='END'&&isset($open[$dir])){if(preg_match('/^duration=([0-9]+\.[0-9]{2})$/D',$fields,$v))$rows[$open[$dir]]['dur']=$v[1];unset($open[$dir]);}
     }
+    // Only the still-open receive event of the verified current session can
+    // be labelled RX. Completed and pre-session rows keep their old duration.
+    if ($sessionSince > 0 && isset($open['RX'])) {
+        $idx=$open['RX'];
+        try {
+            $epoch=(new DateTimeImmutable($rows[$idx]['utc'],new DateTimeZone('UTC')))->getTimestamp();
+            if ($epoch >= $sessionSince && $epoch <= time()) $rows[$idx]['dur']='RX';
+        } catch (Throwable $e) {}
+    }
     return array_slice(array_reverse($rows),0,60);
 }
 function dc_adapter_dstard(string $tz,?array $roots=null,string $proc='/proc'): array {
     $observations=[];foreach($roots??dc_nxdnd_roots() as $root){$s=dc_dstard_observation($root,$proc);if($s)$observations[]=$s;}
     $idle=dc_idle_adapter('D-Star');$idle['adapter']='dstard';if(count($observations)!==1)return $idle;
-    $s=$observations[0];$root=$s['root'];$target=$s['target'];$rows=dc_dstard_rows(dc_nxdnd_tail($root.'/logs/dstard-events.log'),$tz,$target);$last='--';
+    $s=$observations[0];$root=$s['root'];$target=$s['target'];$rows=dc_dstard_rows(dc_nxdnd_tail($root.'/logs/dstard-events.log'),$tz,$target,(int)$s['sessionSince']);$last='--';
     foreach($rows as $r){if($r['src']==='Net'&&$r['callsign']!=='--'){$last=$r['callsign_display']??$r['callsign'];break;}}
     return ['adapter'=>'dstard','provider'=>'D-Star','network'=>'D-Star','connection_state'=>'Connected','path_label'=>'DSTARD + direct USRP','target_display'=>$target,'target_note'=>'Native '.strtoupper($s['mode']),'last_heard'=>$last,'rows'=>$rows,'left_label'=>'Current Target','left_value'=>$target,'signal_epoch'=>time(),'observer_root'=>$root];
 }
